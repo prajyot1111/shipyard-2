@@ -74,7 +74,7 @@ async function refresh() {
     card = got;
     if (at.screen in lists) await load(at.screen);
     else if (at.screen === 'cards' && ui.q.trim()) await load('archive'); // to say what the search finds there
-    if (at.screen === 'reviews' && !reviews) { paint(); reviews = await get('/api/reviews'); }
+    if (at.screen === 'reviews' && !reviews && !unread) readReviews();
     if (at.screen === 'page' && card && !card.missing) {
       const want = at.tab === 'files' ? 'files' : at.tab === 'comments' || at.tab === 'ci' ? 'pull' : null;
       if (want && !extra[at.id]?.[want]) { paint(); extra[at.id] = { ...extra[at.id], [want]: await get(`/api/card/${at.id}/${want}`).catch((e) => ({ error: e.message })) }; }
@@ -82,6 +82,13 @@ async function refresh() {
     lost = false;
   } catch (e) { lost = e.message; }
   paint();
+}
+
+let reading = null, unread = ''; // the one request for reviews under way, and why the last one failed
+/** Reading the code host takes seconds, so it runs beside everything else, and never twice at once. */
+function readReviews(fresh) {
+  reading ??= get(`/api/reviews${fresh ? '?fresh' : ''}`).then((r) => { reviews = r; unread = ''; return true; }, (e) => { unread = e.message; return false; }).finally(() => { reading = null; paint(); });
+  return reading;
 }
 
 async function load(which) {
@@ -354,16 +361,22 @@ function reviewRows() {
   const old = (reviews?.quiet_days || 14) * 864e5;
   return (reviews?.rows || []).map((r) => ({ ...r, key: `${r.repo}-${r.number}`, card: cardOf(r), col: r.answered || cardOf(r)?.reviewed ? 'Posted' : cardOf(r) && cardOf(r).state !== 'inbox' ? (cardOf(r).state === 'result_ready' ? 'Ready to post' : 'Assigned') : r.draft || Date.now() - new Date(r.updated) > old ? 'Held' : 'Detected' }));
 }
+/** The places the pull requests will take, while they are read for the first time. */
+function reviewWait() {
+  const ghost = '<div class="tile ghost"><i></i><i></i><i></i></div>';
+  return `<p class="waitline" role="status"><span class="spin"></span>Reading pull requests from your code host. This can take a few seconds.</p>
+    ${ui.rview === 'list' ? `<div class="rlist" aria-hidden="true">${ghost.repeat(4)}</div>` : `<div class="cols" aria-hidden="true" style="grid-template-columns:repeat(3,minmax(216px,1fr))">${[3, 2, 1].map((n, i) => `<section class="col"><div class="colh"><span class="n">${Object.keys(RCOLS)[i]}</span></div><div class="tiles">${ghost.repeat(n)}</div></section>`).join('')}</div>`}`;
+}
 function reviewScreen() {
   const q = ui.q.trim().toLowerCase(), rows = reviewRows().filter((r) => !q || `${r.title} ${r.by} ${r.number} ${r.repo}`.toLowerCase().includes(q)), sel = rows.find((r) => r.key === ui.rsel);
   const rtile = (r) => `<button type="button" class="tile${r.key === ui.rsel ? ' open' : ''}" data-do="review" data-to="${esc(r.key)}"><span class="id">#${r.number}<span class="gap"></span>${ago(r.updated)}</span><span class="ti">${esc(r.title)}</span><span class="me">${ui.rview === 'list' ? `<span class="spill">${r.col}</span> ` : ''}${[r.by, r.repo, ofCard(r.card)].filter(Boolean).map(esc).join(' · ')}</span></button>`;
   const order = Object.keys(RCOLS), sorted = [...rows].sort((a, b) => order.indexOf(a.col) - order.indexOf(b.col) || b.updated.localeCompare(a.updated));
   const board = `<div class="cols" data-keep="rcols" style="grid-template-columns:${order.map((c) => rows.some((r) => r.col === c) ? 'minmax(216px,1fr)' : '38px').join(' ')}">${order.map((c) => { const mine = rows.filter((r) => r.col === c); return mine.length ? `<section class="col"><div class="colh"><span class="n">${c}</span><span class="box">${mine.length}</span></div><span class="colx">${RCOLS[c]}</span><div class="tiles" data-keep="r-${c}">${mine.map(rtile).join('')}</div></section>` : `<div class="strip" title="${RCOLS[c]}"><span class="box">0</span><span class="v">${c}</span></div>`; }).join('')}</div>`;
-  return `<div class="split first"><section class="panel" aria-label="Reviews"><div class="ptitle"><span class="lbl">Other people's pull requests</span><span class="box">${rows.length}</span><span class="gap"></span><button type="button" class="btn sm" data-do="scan">Scan now</button></div>
+  return `<div class="split first"><section class="panel" aria-label="Reviews"><div class="ptitle"><span class="lbl">Other people's pull requests</span>${reviews ? `<span class="box">${rows.length}</span>` : ''}<span class="gap"></span><button type="button" class="btn sm" data-do="scan" ${reading ? 'disabled' : ''}>${reading ? '<span class="spin"></span>Scanning' : 'Scan now'}</button></div>
     <p class="say">This list is live from your code host. To have one reviewed, file a card of the kind Review with its number. You choose there what is posted.</p>
     <div class="find"><input id="q" class="search" type="search" aria-label="Search reviews" placeholder="Search by title, author or number" value="${esc(ui.q)}">${menu('rview', ui.rview === 'list' ? 'List' : 'Board', [['list', 'List', ui.rview === 'list'], ['board', 'Board', ui.rview === 'board']])}</div>
     ${(reviews?.trouble || []).map((t) => `<p class="say red">${esc(t)}</p>`).join('')}
-    ${!reviews ? '<p class="empty">Reading your code host</p>' : ui.rview === 'list' ? `<div class="rlist">${sorted.map(rtile).join('') || '<p class="empty">No pull requests ask for your review.</p>'}</div>` : board}</section>
+    ${!reviews ? (reading || !unread ? reviewWait() : `<div class="empty"><p class="red">${esc(unread)}</p><p>The pull requests could not be read.</p><button type="button" class="btn" data-do="scan">Try again</button></div>`) : ui.rview === 'list' ? `<div class="rlist">${sorted.map(rtile).join('') || '<p class="empty">No pull requests ask for your review.</p>'}</div>` : board}</section>
     ${sel ? `<aside class="pane" aria-label="Pull request"><div class="phead"><div class="ptop"><h2>${esc(sel.title)}</h2><button type="button" class="btn sm" data-do="review" data-to="" aria-label="Close">✕</button></div><div class="mono t3 small">${[`#${sel.number}`, sel.repo, sel.col, ofCard(sel.card)].filter(Boolean).map(esc).join(' · ')}</div><div class="line t2">${RCOLS[sel.col]}</div><div class="acts">${sel.card ? btn({ label: `Open ${sel.card.id}`, do: 'go', to: sel.col === 'Ready to post' ? `/card/${sel.card.id}/result` : `/card/${sel.card.id}` }, true) : ''}${btn({ label: 'Open PR', do: 'open', to: sel.url }, !sel.card)}</div></div>
       <div class="sec"><div class="lbl">From</div>${esc(sel.by)}, raised ${when(sel.raised)}, ${sel.comments} comment${sel.comments === 1 ? '' : 's'}</div><div class="sec"><div class="lbl">About it</div><div class="t2 pre">${esc(sel.about || 'No description.')}</div></div></aside>` : ''}</div>`;
 }
@@ -575,7 +588,14 @@ const DO = {
     for (const d of all) d.open = open;
     $('.foldall').textContent = open ? 'Close the parts' : 'Open every part';
   },
-  scan: async () => { toast('Reading your code host', '', true); try { reviews = await get('/api/reviews?fresh'); toast('Up to date'); } catch (e) { toast(e.message, 'red'); } paint(); },
+  scan: async () => {
+    if (reading) return;
+    const had = !!reviews, done = readReviews(true);
+    paint();
+    const ok = await done;
+    if (!had && here().screen === 'reviews') return; // the page itself says how it went
+    toast(ok ? 'Reviews are up to date' : `Reviews could not be read: ${unread}`, ok ? '' : 'red');
+  },
   reread: () => { delete extra[card.id]; refresh(); },
   copy: async (to) => { await navigator.clipboard.writeText(to); ui.menu = null; toast('Copied'); paint(); },
   start: () => run(card.id, 'start', {}, { wait: 'Starting it', done: 'Started' }),
