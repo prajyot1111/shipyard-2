@@ -76,8 +76,9 @@ class OutgoingTest(unittest.TestCase):
             shutil.copy(outgoing.ROOT / "tools" / name, tools / name)
         shutil.copy(tools / "pre-push", self.here / ".git" / "hooks" / "pre-push")
         self.commit("x", {"a.txt": "for acme\n"}, "sam@work.example")
-        done = subprocess.run(["git", "push", "-q", "origin", "HEAD:refs/heads/fix"], cwd=self.here, capture_output=True, text=True,
-                              env={**os.environ, "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"})
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("sam@work.example, which would be public", done.stderr)
+        for to, why in (("fix", "sam@work.example, which would be public"), ("main", "open a pull request")):
+            done = subprocess.run(["git", "push", "-q", "origin", f"HEAD:refs/heads/{to}"], cwd=self.here, capture_output=True, text=True,
+                                  env={**os.environ, "PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn(why, done.stderr)
         self.assertEqual(subprocess.run(["git", "ls-remote", str(self.public), "fix"], capture_output=True).stdout, b"")

@@ -114,6 +114,8 @@ def main():
         del os.environ[name]
     if "--push" in args:
         for local, remote in ((line.split()[1], line.split()[2]) for line in sys.stdin if line.strip()):
+            if remote == "refs/heads/main":
+                sys.exit("Nothing goes straight to the public main. Push a branch and open a pull request: CONTRIBUTING.md")
             if local.strip("0"):
                 print(f"outgoing check: {check(local)} commits for {remote} are fit to be public", file=sys.stderr)
         return
