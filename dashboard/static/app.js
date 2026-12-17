@@ -2,6 +2,7 @@
 import { esc, inline } from './figures.js';
 import { read, draw, choices, fold, opened, prose, withNote } from './doc.js';
 import { split, pin, selecting } from './parts.js';
+import { newCard } from './newcard.js';
 
 const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
 const keep = { get: (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
@@ -47,17 +48,33 @@ function here() {
   if (p[0] === 'reviews') return { screen: 'reviews' };
   return { screen: 'cards' };
 }
-function go(path) { history.pushState(null, '', path); ui.menu = null; scrollTo(0, 0); refresh(); }
+function go(path) { history.pushState(null, '', path); ui.menu = null; scrollTo(0, 0); open(); }
+
+const seen = {}; // each card as it was last read, to show at once while it is read again
+/** Show where we are with what is known already, then read it fresh. A press never waits for the server to be seen. */
+function open() {
+  const id = here().id;
+  if (state) {
+    const brief = id && [...state.cards, ...(lists.archive || [])].find((c) => c.id === id);
+    card = !id ? null : seen[id] || (brief ? { ...brief, peek: true } : null);
+    paint();
+  }
+  return refresh();
+}
+const readCard = (id) => get(`/api/card/${id}`).then((c) => (seen[id] = c), (e) => ({ missing: e.message, id }));
 
 async function refresh() {
   try {
-    state = await get('/api/state');
+    const asked = here().id, [now, early] = await Promise.all([get('/api/state'), asked ? readCard(asked) : null]);
+    state = now;
     const at = here();
     if (at.screen === 'attention') { const list = waiting(); if (!list.some((c) => c.id === ui.at)) ui.at = list[0]?.id || null; at.id = ui.at; }
-    card = at.id ? await get(`/api/card/${at.id}`).catch((e) => ({ missing: e.message, id: at.id })) : null;
+    const got = !at.id ? null : at.id === asked ? early : await readCard(at.id);
+    if (at.id !== here().id && (at.id || here().id)) return; // somewhere else by now, and that press reads its own
+    card = got;
     if (at.screen in lists) await load(at.screen);
     else if (at.screen === 'cards' && ui.q.trim()) await load('archive'); // to say what the search finds there
-    if (at.screen === 'reviews' && !reviews) { paint(); reviews = await get('/api/reviews'); }
+    if (at.screen === 'reviews' && !reviews && !unread) readReviews();
     if (at.screen === 'page' && card && !card.missing) {
       const want = at.tab === 'files' ? 'files' : at.tab === 'comments' || at.tab === 'ci' ? 'pull' : null;
       if (want && !extra[at.id]?.[want]) { paint(); extra[at.id] = { ...extra[at.id], [want]: await get(`/api/card/${at.id}/${want}`).catch((e) => ({ error: e.message })) }; }
@@ -65,6 +82,13 @@ async function refresh() {
     lost = false;
   } catch (e) { lost = e.message; }
   paint();
+}
+
+let reading = null, unread = ''; // the one request for reviews under way, and why the last one failed
+/** Reading the code host takes seconds, so it runs beside everything else, and never twice at once. */
+function readReviews(fresh) {
+  reading ??= get(`/api/reviews${fresh ? '?fresh' : ''}`).then((r) => { reviews = r; unread = ''; return true; }, (e) => { unread = e.message; return false; }).finally(() => { reading = null; paint(); });
+  return reading;
 }
 
 async function load(which) {
@@ -281,14 +305,25 @@ const stepHtml = (how, id) => how.split(/^(```copy[^\n]*\n[\s\S]*?\n```)\s*$/m).
 
 const receipt = (c, what) => c.approvals.filter((a) => !what || a.what === what).map((a) => `${name(a.by)} approved the ${a.what === 'ship' ? 'replies and commits' : esc(a.what)} on ${when(a.at)}${a.how ? `, with ${esc(a.how)}` : ''}${a.said ? `: "${esc(a.said)}"` : ''}`);
 
+/** The panel before its card is read: what the board knows, and the place of the rest. */
+function peek(c, back) {
+  const tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2';
+  return `<aside class="pane" aria-label="Card ${c.id}" aria-busy="true"><div class="phead">
+      <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
+      <div class="mono t3 small">${[c.id, c.story, c.column].filter(Boolean).map(esc).join(' · ')}</div>
+      <div class="line ${tone}">${esc(c.waits?.line || c.word || c.column)}</div></div>
+    <div class="sec peek"><i></i><i></i><i></i></div></aside>`;
+}
+
 function pane(c, back) {
   if (!c || c.missing) return `<aside class="pane"><p class="empty">${esc(c?.missing || 'Loading')}</p></aside>`;
+  if (c.peek) return peek(c, back);
   const a = actions(c), tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2', got = receipt(c);
   const doc = (what) => c[what] && `<div class="sec"><div class="lbl">${what}</div><a class="doclink" href="/card/${c.id}/${what}" data-link>${esc(c[what].title)}</a></div>`;
   const several = c.places.length > 1, at = several ? c.places.flatMap((p) => [['Repo', p.repo], ['Base', p.base], ['Branch', p.branch], ['Worktree', p.worktree]]) : [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch]];
   const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
   const t = c.evidence.tests;
-  return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane"><div class="phead">
+  return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane-${c.id}"><div class="phead">
       <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
       <div class="mono t3 small">${[c.id, c.story, c.column].filter(Boolean).map(esc).join(' · ')}</div>
       <div class="line ${tone}">${esc(status(c))}</div>
@@ -326,16 +361,22 @@ function reviewRows() {
   const old = (reviews?.quiet_days || 14) * 864e5;
   return (reviews?.rows || []).map((r) => ({ ...r, key: `${r.repo}-${r.number}`, card: cardOf(r), col: r.answered || cardOf(r)?.reviewed ? 'Posted' : cardOf(r) && cardOf(r).state !== 'inbox' ? (cardOf(r).state === 'result_ready' ? 'Ready to post' : 'Assigned') : r.draft || Date.now() - new Date(r.updated) > old ? 'Held' : 'Detected' }));
 }
+/** The places the pull requests will take, while they are read for the first time. */
+function reviewWait() {
+  const ghost = '<div class="tile ghost"><i></i><i></i><i></i></div>';
+  return `<p class="waitline" role="status"><span class="spin"></span>Reading pull requests from your code host. This can take a few seconds.</p>
+    ${ui.rview === 'list' ? `<div class="rlist" aria-hidden="true">${ghost.repeat(4)}</div>` : `<div class="cols" aria-hidden="true" style="grid-template-columns:repeat(3,minmax(216px,1fr))">${[3, 2, 1].map((n, i) => `<section class="col"><div class="colh"><span class="n">${Object.keys(RCOLS)[i]}</span></div><div class="tiles">${ghost.repeat(n)}</div></section>`).join('')}</div>`}`;
+}
 function reviewScreen() {
   const q = ui.q.trim().toLowerCase(), rows = reviewRows().filter((r) => !q || `${r.title} ${r.by} ${r.number} ${r.repo}`.toLowerCase().includes(q)), sel = rows.find((r) => r.key === ui.rsel);
   const rtile = (r) => `<button type="button" class="tile${r.key === ui.rsel ? ' open' : ''}" data-do="review" data-to="${esc(r.key)}"><span class="id">#${r.number}<span class="gap"></span>${ago(r.updated)}</span><span class="ti">${esc(r.title)}</span><span class="me">${ui.rview === 'list' ? `<span class="spill">${r.col}</span> ` : ''}${[r.by, r.repo, ofCard(r.card)].filter(Boolean).map(esc).join(' · ')}</span></button>`;
   const order = Object.keys(RCOLS), sorted = [...rows].sort((a, b) => order.indexOf(a.col) - order.indexOf(b.col) || b.updated.localeCompare(a.updated));
   const board = `<div class="cols" data-keep="rcols" style="grid-template-columns:${order.map((c) => rows.some((r) => r.col === c) ? 'minmax(216px,1fr)' : '38px').join(' ')}">${order.map((c) => { const mine = rows.filter((r) => r.col === c); return mine.length ? `<section class="col"><div class="colh"><span class="n">${c}</span><span class="box">${mine.length}</span></div><span class="colx">${RCOLS[c]}</span><div class="tiles" data-keep="r-${c}">${mine.map(rtile).join('')}</div></section>` : `<div class="strip" title="${RCOLS[c]}"><span class="box">0</span><span class="v">${c}</span></div>`; }).join('')}</div>`;
-  return `<div class="split first"><section class="panel" aria-label="Reviews"><div class="ptitle"><span class="lbl">Other people's pull requests</span><span class="box">${rows.length}</span><span class="gap"></span><button type="button" class="btn sm" data-do="scan">Scan now</button></div>
+  return `<div class="split first"><section class="panel" aria-label="Reviews"><div class="ptitle"><span class="lbl">Other people's pull requests</span>${reviews ? `<span class="box">${rows.length}</span>` : ''}<span class="gap"></span><button type="button" class="btn sm" data-do="scan" ${reading ? 'disabled' : ''}>${reading ? '<span class="spin"></span>Scanning' : 'Scan now'}</button></div>
     <p class="say">This list is live from your code host. To have one reviewed, file a card of the kind Review with its number. You choose there what is posted.</p>
     <div class="find"><input id="q" class="search" type="search" aria-label="Search reviews" placeholder="Search by title, author or number" value="${esc(ui.q)}">${menu('rview', ui.rview === 'list' ? 'List' : 'Board', [['list', 'List', ui.rview === 'list'], ['board', 'Board', ui.rview === 'board']])}</div>
     ${(reviews?.trouble || []).map((t) => `<p class="say red">${esc(t)}</p>`).join('')}
-    ${!reviews ? '<p class="empty">Reading your code host</p>' : ui.rview === 'list' ? `<div class="rlist">${sorted.map(rtile).join('') || '<p class="empty">No pull requests ask for your review.</p>'}</div>` : board}</section>
+    ${!reviews ? (reading || !unread ? reviewWait() : `<div class="empty"><p class="red">${esc(unread)}</p><p>The pull requests could not be read.</p><button type="button" class="btn" data-do="scan">Try again</button></div>`) : ui.rview === 'list' ? `<div class="rlist">${sorted.map(rtile).join('') || '<p class="empty">No pull requests ask for your review.</p>'}</div>` : board}</section>
     ${sel ? `<aside class="pane" aria-label="Pull request"><div class="phead"><div class="ptop"><h2>${esc(sel.title)}</h2><button type="button" class="btn sm" data-do="review" data-to="" aria-label="Close">✕</button></div><div class="mono t3 small">${[`#${sel.number}`, sel.repo, sel.col, ofCard(sel.card)].filter(Boolean).map(esc).join(' · ')}</div><div class="line t2">${RCOLS[sel.col]}</div><div class="acts">${sel.card ? btn({ label: `Open ${sel.card.id}`, do: 'go', to: sel.col === 'Ready to post' ? `/card/${sel.card.id}/result` : `/card/${sel.card.id}` }, true) : ''}${btn({ label: 'Open PR', do: 'open', to: sel.url }, !sel.card)}</div></div>
       <div class="sec"><div class="lbl">From</div>${esc(sel.by)}, raised ${when(sel.raised)}, ${sel.comments} comment${sel.comments === 1 ? '' : 's'}</div><div class="sec"><div class="lbl">About it</div><div class="t2 pre">${esc(sel.about || 'No description.')}</div></div></aside>` : ''}</div>`;
 }
@@ -343,7 +384,7 @@ function reviewScreen() {
 // ---------- full pages ----------
 
 function page(body, at) {
-  if (!card || card.missing) { body._page = null; return put(body, `<p class="empty">${esc(card?.missing || 'Loading')}</p>`); }
+  if (!card || card.missing || card.peek) { body._page = null; return put(body, `<p class="empty">${esc(card?.missing || 'Loading')}</p>`); }
   const c = card, what = at.tab, got = extra[c.id]?.[what === 'files' ? 'files' : 'pull'];
   const open = (what === 'plan' && c.state === 'plan_ready') || (what === 'result' && c.state === 'result_ready');
   // Redrawn only when the document, the card's state or the theme changes, so a half-read page never jumps.
@@ -523,41 +564,19 @@ async function run(id, action, body, says) {
 }
 
 /** A small form in a dialog. Resolves with its values, or null when cancelled. */
-function ask({ title, text, fields, yes, ready }) {
+function ask({ title, text, fields, yes }) {
   const box = $('#ask');
   box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p class="t2">${esc(text)}</p>` : ''}${fields}<div class="acts"><button class="btn pri" value="yes">${esc(yes)}</button><button class="btn" value="no" formnovalidate>Cancel</button></div></form>`;
   box.returnValue = 'no'; box.showModal(); $('textarea,input,select', box)?.focus();
-  ready?.($('form', box));
-  return new Promise((done) => { box.onclose = () => done(box.returnValue === 'yes' ? { ...Object.fromEntries([...new FormData($('form', box))]), others: $$('[name=also]:checked', box).map((b) => ({ repo: b.value, base: $(`[data-base-of="${b.value}"]`, box).value })) } : null); });
+  return new Promise((done) => { box.onclose = () => done(box.returnValue === 'yes' ? Object.fromEntries([...new FormData($('form', box))]) : null); });
 }
 const words = (hint) => `<textarea class="ta" name="words" rows="5" required aria-label="${esc(hint)}" placeholder="${esc(hint)}"></textarea>`;
-
-/** The new card's form offers only what the picked repo's settings allow, and starts from its team's defaults. */
-function followRepo(form, changed) {
-  const [team, repo] = form.repo.value.split('|'), space = state.spaces.find((s) => s.name === team);
-  if (!space) return;
-  form.querySelector('#bases').innerHTML = (repo ? space.bases[repo] : [...new Set(Object.values(space.bases).flat())]).map((b) => `<option value="${esc(b)}">`).join('');
-  form.base.placeholder = repo ? `${space.base[repo]}, if empty` : "The repo's usual one if empty";
-  const others = repo ? space.repos.filter((r) => r !== repo).sort((a, b) => space.together[repo].includes(b) - space.together[repo].includes(a)) : [], also = form.querySelector('#also');
-  if (also.dataset.of !== `${team}|${repo}`) {
-    also.dataset.of = `${team}|${repo}`; also.hidden = !others.length;
-    also.innerHTML = `<legend>Also changes</legend>${others.map((r) => `<div class="also"><label class="check"><input type="checkbox" name="also" value="${esc(r)}"> ${esc(r)}${space.together[repo].includes(r) ? ' <span class="t3 small">often together</span>' : ''}</label><input class="search" data-base-of="${esc(r)}" aria-label="Base branch in ${esc(r)}" placeholder="${esc(space.base[r])}, if empty" list="b-${esc(r)}"><datalist id="b-${esc(r)}">${space.bases[r].map((b) => `<option value="${esc(b)}">`).join('')}</datalist></div>`).join('')}`;
-  }
-  for (const el of form.querySelectorAll('[data-tracker]')) el.hidden = !space.tracker;
-  if (form.dataset.team !== team && changed) {
-    for (const k of ['unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc']) form[k].checked = !!space.options[k];
-    form.attended.checked = space.options.autonomy === 'attended';
-    form.model.value = space.model;
-  }
-  form.dataset.team = team;
-}
-document.addEventListener('change', (e) => { if (e.target.dataset.form === 'repo') followRepo(e.target.form, true); });
 
 const DO = {
   go: (to) => go(to),
   card: (to) => go(here().id === to && here().screen === 'cards' ? '/' : `/card/${to}`),
   open: (to) => { if (/^https:\/\//.test(to)) window.open(to, '_blank', 'noopener'); },
-  at: (to) => { ui.at = to; ui.menu = null; refresh(); },
+  at: (to) => { ui.at = to; ui.menu = null; open(); },
   review: (to) => { ui.rsel = ui.rsel === to ? null : to; paint(); },
   type: (to) => { ui.types = ui.types.includes(to) ? ui.types.filter((t) => t !== to) : [...ui.types, to]; keep.set('types', ui.types); paint(); },
   theme: () => { const root = document.documentElement, light = !root.classList.contains('light'); root.classList.toggle('light', light); root.classList.toggle('dark', !light); localStorage.setItem('theme', light ? 'light' : 'dark'); paint(); },
@@ -569,7 +588,14 @@ const DO = {
     for (const d of all) d.open = open;
     $('.foldall').textContent = open ? 'Close the parts' : 'Open every part';
   },
-  scan: async () => { toast('Reading your code host', '', true); try { reviews = await get('/api/reviews?fresh'); toast('Up to date'); } catch (e) { toast(e.message, 'red'); } paint(); },
+  scan: async () => {
+    if (reading) return;
+    const had = !!reviews, done = readReviews(true);
+    paint();
+    const ok = await done;
+    if (!had && here().screen === 'reviews') return; // the page itself says how it went
+    toast(ok ? 'Reviews are up to date' : `Reviews could not be read: ${unread}`, ok ? '' : 'red');
+  },
   reread: () => { delete extra[card.id]; refresh(); },
   copy: async (to) => { await navigator.clipboard.writeText(to); ui.menu = null; toast('Copied'); paint(); },
   start: () => run(card.id, 'start', {}, { wait: 'Starting it', done: 'Started' }),
@@ -611,29 +637,8 @@ const DO = {
     run(card.id, 'ship', body, { wait: 'Sending', done: 'Shipped' });
   },
   new: async () => {
-    const teams = state.spaces.filter((s) => s.name !== 'personal'), space = teams[0] || state.spaces[0], own = state.spaces.some((s) => s.name === 'personal');
-    const pick = (s) => `<option value="${esc(s.name)}|">Not decided yet</option>${s.repos.map((r) => `<option value="${esc(`${s.name}|${r}`)}">${esc(r)}</option>`).join('')}`;
-    const got = await ask({ title: 'New card', yes: 'Add to Inbox', fields: `${words('What should get done? Your exact words go on the card.')}
-      <label>Type<select class="search" name="type"><option value="work">Work</option><option value="research">Research: findings, no pull request</option>${own ? '<option value="personal">Personal: a task of your own, no session</option>' : ''}</select></label>
-      <label>Title<input class="search" name="title" placeholder="Taken from the first sentence if empty"></label><div class="forsession">
-      <label>Repo<select class="search" name="repo" data-form="repo">${teams.length > 1 ? teams.map((s) => `<optgroup label="${esc(s.name)}">${pick(s)}</optgroup>`).join('') : pick(space)}</select></label>
-      <label>Model<select class="search" name="model">${[...new Set([space.model, 'opus', 'sonnet', 'haiku'])].map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>
-      <label class="forwork">Kind<select class="search" name="kind">${[['bug', 'Bug'], ['feature', 'Feature'], ['chore', 'Chore'], ['review', 'Review of a pull request']].map(([v, t]) => `<option value="${v}" ${v === space.options.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <label>Base branch<input class="search" name="base" list="bases" placeholder="The repo's usual one if empty"></label><datalist id="bases"></datalist>
-      <fieldset id="also" class="forone" hidden></fieldset>
-      <label class="check"><input type="checkbox" name="attended" ${space.options.autonomy === 'attended' ? 'checked' : ''}> Wait for my approval of the plan</label>
-      <details class="fold"><summary><span class="lbl">More options</span></summary><div class="in">
-      <label data-tracker>Story<input class="search" name="story" placeholder="Empty creates one; or its id, a link, or none"></label>
-      <label>Pull request to review<input class="search" name="review_pr" inputmode="numeric" placeholder="Its number, for a review"></label>
-      <label>Start after<input class="search" name="after" placeholder="s-4, s-7"></label>
-      <label class="check"><input type="checkbox" name="stack"> Stack on that card's branch</label>
-      <label>Other half, as a card of its own<input class="search" name="pair" placeholder="s-12"></label>
-      <label>Name for its session<input class="search" name="short" placeholder="Two or three words"></label>
-      <label>Guidance<textarea class="ta" name="guidance" rows="2" placeholder="Backend only, reuse X"></textarea></label>
-      ${[['unit_tests', 'New unit tests in the pull request'], ['screenshots', 'Screenshots of UI changes'], ['rich_story', 'Fill in the story'], ['design_doc', 'How it works, in the result'], ['test_doc', 'How to test it by hand']].map(([k, t]) => `<label class="check" ${k === 'rich_story' ? 'data-tracker' : ''}><input type="checkbox" name="${k}" ${space.options[k] ? 'checked' : ''}> ${t}</label>`).join('')}</div></details></div>`, ready: followRepo });
-    if (!got) return;
-    const [team, repo] = (got.repo || `${space.name}|`).split('|');
-    const body = got.type === 'personal' ? { words: got.words, title: got.title, space: 'personal' } : { ...got, repo, others: got.kind === 'review' && got.type === 'work' ? [] : got.others, ...(got.type === 'research' && { kind: 'research' }), space: team, ...Object.fromEntries(['attended', 'stack', 'unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc'].map((k) => [k, !!got[k]])) };
+    const body = await newCard(state);
+    if (!body) return;
     try { const made = await post('/api/file', body); toast(`Filed ${made.id}`); go(`/card/${made.id}`); } catch (e) { toast(e.message, 'red'); }
   },
 };
@@ -671,7 +676,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || $('#ask').open) return;
   if (ui.menu) { ui.menu = null; paint(); } else if (here().id && ['cards', 'archive'].includes(here().screen)) go(here().screen === 'cards' ? '/' : '/archive');
 });
-addEventListener('popstate', () => { ui.menu = null; refresh(); });
+addEventListener('popstate', () => { ui.menu = null; open(); });
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
