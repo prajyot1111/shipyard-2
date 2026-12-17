@@ -1,0 +1,11 @@
+# Local to this computer: cards, database, logs, built helper, and settings that name repos.
+data/
+config.toml
+node_modules/
+__pycache__/
+.DS_Store
+.claude/worktrees/
+.claude/settings.local.json
+HANDOFF.md
+RULES.md
+work/

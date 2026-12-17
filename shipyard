@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Shipyard: file cards, run them, approve them. `shipyard <command> --help` for each."""
+
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit(f"Shipyard needs Python 3.11 or later, and this is {sys.version.split()[0]}. Install a newer one, then try again")
+
+import argparse
+import os
+import re
+import shutil
+import tempfile
+import subprocess
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from core import backup, checks, cleanup, config, doorway, flow, later, liaison, moves, parts, permissions, publish, service, session, store, watch, work  # noqa: E402
+from core.config import Refused  # noqa: E402
+
+
+def value(text):
+    return {"true": True, "false": False}.get(text.lower(), text)
+
+
+def pairs(items) -> dict:
+    out = {}
+    for item in items or []:
+        key, eq, text = item.partition("=")
+        if not eq:
+            raise Refused(f"Write {item} as key=value.")
+        out[key] = text
+    return out
+
+
+def actor():
+    return "session" if os.environ.get("SHIPYARD_CARD") else os.environ.get("SHIPYARD_ACTOR", "duet")
+
+
+def file_card(a):
+    ask = sys.stdin.read() if a.ask == "-" else a.ask
+    options = {k: value(v) for k, v in pairs(a.option).items()}
+    if a.attended:
+        options["autonomy"] = "attended"
+    card = store.create(a.space, a.title, ask, a.repo, options, a.model, a.base, a.old_id, actor())
+    work.write_brief(card["id"])
+    print(f"Filed {card['id']} in {card['repo'] or 'no repo'}, {card['model']}, {card['options']['autonomy']}.")
+
+
+def set_fields(a):
+    card = store.get(a.id)
+    if card["state"] not in ("inbox", "assigned") and [f.partition("=")[0] for f in a.fields] != ["short"]:
+        raise Refused(f"{a.id} has started. Send it a message instead: shipyard tell {a.id} \"...\"")
+    fields, options = {}, {**config.defaults(), **card["options"]}
+    for key, text in pairs(a.fields).items():
+        if key in options:
+            options[key] = value(text)
+        elif key in ("title", "ask", "repo", "model", "base", "branch"):
+            fields[key] = text
+        else:
+            raise Refused(f"There is no field {key}.")
+    if "repo" in fields:
+        fields.setdefault("base", config.repo(card["space"], fields["repo"]).get("base", "main"))
+    store.check_options(options)
+    store.update(a.id, options=options, **fields)
+    store.note(a.id, actor(), "set", " ".join(a.fields))
+    work.write_brief(a.id)
+
+
+def show(a):
+    card = store.get(a.id)
+    print(f"{card['id']}  {card['title']}\n{store.STATES[card['state']]} ({card['state']})"
+          f"{', session running' if session.running(a.id) else ''}")
+    if card["needs"]:
+        print(f"Needs you: {card['needs']}")
+    for key in ("repo", "base", "branch", "worktree", "story", "old_id", "session", "app"):
+        if card[key]:
+            print(f"  {key}: {card[key]}")
+    if card["pr"].get("url"):
+        print(f"  pull request: {card['pr']['url']}")
+    print(f"  folder: {config.card_dir(a.id)}")
+    for e in store.events(a.id)[-a.events:]:
+        print(f"  {e['at'][5:16]}  {e['actor']:<9} {e['kind']:<14} {(e['text'] or '').splitlines()[0][:100] if e['text'] else ''}")
+
+
+def list_cards(a):
+    for c in store.cards():
+        after = later.look(c) if c["state"] == "done" and store.type_of(c) != "ops" else None
+        if after and after["ask"]:
+            asks = ", ".join(f'"{s["title"]}"' for s in after["steps"] if not s["done"])
+            print(f"{c['id']:<6}{'Done':<10}{(c['repo'] or '-'):<14}{c['title'][:60]}  <- ask: follow up on {asks}?")
+            continue
+        if c["state"] == "done" and not a.all:
+            continue
+        waiting = "  <- " + c["needs"][:90] if c["needs"] else (
+            "  <- waits for approval" if c["state"] in ("plan_ready", "result_ready") else "")
+        print(f"{c['id']:<6}{store.STATES[c['state']]:<10}{(c['repo'] or '-'):<14}{c['title'][:60]}{waiting}")
+
+
+def approve(a):
+    if a.what == "plan":
+        publish.approve_plan(a.id, pairs(a.pick), a.say)
+    else:
+        publish.approve_result(a.id, a.say)
+    print(f"{a.id} is now at {store.get(a.id)['state']}.")
+
+
+def submit(a):
+    if a.what == "plan":
+        card = publish.submit_plan(a.id)
+    else:
+        card = publish.submit_result(a.id, a.no_code, a.elsewhere)
+    print(f"{a.id} is at {card['state']}."
+          + (" End your turn now." if card["state"] != "building" else " Carry on and build it."))
+
+
+def run_test(a):
+    card = store.get(a.id)
+    command = a.command or config.repo(card["space"], card["repo"]).get("test")
+    if not command:
+        raise Refused("This repo has no test command set. Add one: test <id> --command \"...\"")
+    record = checks.run_tests(a.id, command, a.accept_failures)
+    print(f"exit {record['exit']}\n" + "\n".join(record["tail"])
+          + f"\nFull output: {config.card_dir(a.id) / 'evidence' / 'tests.log'}")
+    return record["exit"] and not a.accept_failures
+
+
+def ask(a):
+    store.note(a.id, actor(), "question", a.text)
+    store.update(a.id, needs=a.text)
+    print("Recorded. End your turn now.")
+
+
+def resume(a):
+    card = store.get(a.id)
+    if card["state"] in ("inbox", "assigned"):
+        work.start(a.id, actor())
+    elif session.pending(a.id):
+        store.update(a.id, needs=None)
+        session.ensure(a.id)
+    else:
+        session.wake(a.id, "Carry on from where you stopped.", actor())
+
+
+def retry(a):
+    """A fresh session for a card whose own went wrong. The branch and the card's files stay."""
+    card = store.get(a.id)
+    if card["state"] in ("inbox", "assigned", "done"):
+        raise Refused(f"{a.id} is at {card['state']}, so there is no session to replace.")
+    if session.running(a.id):
+        raise Refused(f"{a.id}'s session is in the middle of a turn. Wait for it, or stop it in the Claude app.")
+    session.stop(card)
+    store.update(a.id, session=None, app=None)
+    session.wake(a.id, a.text or "Carry on from where the card stands.", actor())
+
+
+def close(a):
+    publish.by_person("close a card", liaison=True)
+    store.move(a.id, "done", "liaison" if actor() == "liaison" else "person", a.why, closed=True)
+
+
+def later_steps(a):
+    if a.do_what != "show":
+        publish.by_person("settle a later step", liaison=True, instead="Only the liaison and the person do that.")
+        who = "liaison" if actor() == "liaison" else "person"
+        if a.do_what in ("tick", "untick"):
+            later.tick(a.id, a.step or "", a.do_what == "tick", who)
+        else:
+            later.answer(a.id, a.do_what == "follow", who)
+    after = later.look(store.get(a.id))
+    for s in after["steps"]:
+        print(f"[{'x' if s['done'] else ' '}] {s['title']}{'  (waits for: ' + s['waits'] + ')' if s['waits'] else ''}")
+    print("No later steps." if not after["steps"] else "Not asked or answered yet: follow up?" if after["ask"]
+          else {True: "A follow-up is wanted.", False: "No follow-up wanted.", None: ""}[after["follow"]])
+
+
+def ops(a):
+    publish.by_person("log an ops run", liaison=True, instead="Only the liaison and the person keep the Ops log.")
+    card = store.log_run(a.space or next(iter(config.load().get("spaces", {})), ""), a.title, a.ask, a.ran, a.result,
+                         "liaison" if actor() == "liaison" else "person")
+    print(f"Logged as {card['id']}.")
+
+
+def loop(a):
+    """Start waiting cards, notice dead sessions, watch pull requests."""
+    only_one = session.take(config.DATA / "loop.lock", patience=1)
+    if only_one is None:
+        raise Refused("The loop is already running.")
+    last = 0
+    while True:
+        for card in store.cards("assigned"):
+            if not card["needs"]:
+                try:
+                    work.start(card["id"], "loop")
+                except Refused as error:
+                    print(f"{card['id']}: {error}", flush=True)
+        for card in store.cards(*store.WORKING):
+            if not card["needs"] and not session.running(card["id"]):
+                row = session.live(card)
+                if row and row.get("state") == "working":
+                    continue  # a turn started from the Claude app
+                store.update(card["id"], needs="Its session stopped without handing over (the computer may have restarted). "
+                                               f"To carry on: shipyard resume {card['id']}")
+        if time.time() - last > 60 * config.load().get("watch_minutes", 5):
+            last = time.time()
+            print("\n".join([*watch.once(), *cleanup.once(), *cleanup.idle(), *_liaison(), *backup.due()]), flush=True)
+        if a.once:
+            return
+        time.sleep(30)
+
+
+def _liaison():
+    try:
+        return liaison.keep()
+    except (Refused, OSError, ValueError, subprocess.SubprocessError) as error:
+        return [f"liaison: {error}"]
+
+
+def copy(a):
+    if a.do_what == "restore":
+        if not a.folder:
+            raise Refused("Name an empty folder: shipyard backup restore <folder>")
+        print(f"Opened {backup.restore(a.folder)}, into {a.folder}")
+    else:
+        print({"run": backup.run, "status": backup.status, "check": backup.prove}[a.do_what]())
+
+
+def dashboard(a):
+    """Serve the Dashboard to this computer only."""
+    from dashboard import server
+    here = server.make(a.port or config.load().get("port", 8900))
+    print(f"Dashboard: http://127.0.0.1:{here.server_port}", flush=True)
+    here.serve_forever()
+
+
+def preview(a):
+    """Draw a plan or result page to a picture, as the person will see it, and print any drawing errors."""
+    import threading
+    from dashboard import server
+    here = server.make(0, writes=False)
+    threading.Thread(target=here.serve_forever, daemon=True).start()
+    out = config.card_dir(a.id) / f"preview-{a.what}.png"
+    done = subprocess.run(["node", str(config.ROOT / "tools" / "shot.mjs"),
+                           f"http://127.0.0.1:{here.server_port}/card/{a.id}/{a.what}?still", str(out),
+                           "--wait", ".doc[data-drawn]", *(["--phone"] if a.phone else [])])
+    return done.returncode
+
+
+def give(a):
+    if not a.list:
+        print(permissions.give())
+    elif left := permissions.missing():
+        print("Only the person can give these, with ./shipyard permissions in their own terminal:\n" + "\n".join(f"  {words}" for _, _, words in left))
+        return 1
+    else:
+        print("Nothing is missing.")
+
+
+def show_flow(a):
+    """What every button does for a card of each repo, from its settings."""
+    bad = 0
+    for name, spec in config.load().get("spaces", {}).items():
+        for key in spec.get("repos", {}):
+            if a.repo not in (None, key, f"{name}/{key}"):
+                continue
+            print(f"\n{name}/{key}")
+            if wrong := flow.problems(name, key):
+                bad += 1
+                print(f"  FIX: {'; '.join(wrong)}")
+                continue
+            said = flow.lines(name, key)
+            wide = max(len(press) for press, _ in said) + 2
+            for press, does in said:
+                print(f"  {press:<{wide}}{does}")
+    return bad
+
+
+def doctor(a):
+    """Check what a session will need, before one needs it."""
+    bad = 0
+
+    def row(name, ok, fix=""):
+        nonlocal bad
+        bad += not ok
+        print(f"{'ok  ' if ok else 'FIX '} {name}{'' if ok else ': ' + fix}")
+
+    free = shutil.disk_usage(Path.home()).free / 1e9
+    floor = config.load().get("min_free_gb", 5)
+    row(f"disk ({free:.0f} GB free)", free > floor, f"under the {floor} GB floor")
+    if config.load().get("backup"):
+        row("backup", not backup.trouble(), backup.trouble() or "")
+    for tool in ("git", "claude", "node"):
+        mine, theirs = shutil.which(tool), shutil.which(tool, path=service.PATH)
+        row(tool, theirs, f"background services cannot find it. Link it: ln -s {mine} ~/.local/bin/{tool}" if mine else "not installed")
+    said = re.search(r"\d+(?:\.\d+)+", subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout) if shutil.which("claude") else None
+    row(f"Claude Code {said[0] if said else ''}".strip(), said and tuple(map(int, said[0].split("."))) >= session.CLAUDE,
+        f"Shipyard was checked with {'.'.join(map(str, session.CLAUDE))} or later: claude update")
+    with tempfile.TemporaryDirectory() as tmp:
+        shot = subprocess.run(["node", str(config.ROOT / "tools" / "shot.mjs"), "data:text/html,hello", f"{tmp}/a.png"],
+                              capture_output=True, text=True)
+        row("screenshots", not shot.returncode, f"in {config.ROOT} run: npm install && npx playwright install chromium")
+    if spec := config.load().get("liaison"):
+        row("this folder: trusted by Claude Code", session.trusted(spec["space"], str(config.ROOT)),
+            "the person runs: ./shipyard permissions")
+    for name, spec in config.load().get("spaces", {}).items():
+        env = session.clean_env({"space": name, "id": "doctor"})
+        done = subprocess.run(["claude", "auth", "status"], env=env, capture_output=True, text=True)
+        row(f"{name}: Claude login", '"loggedIn": true' in done.stdout,
+            "the person runs: ./shipyard permissions")
+        for key in spec.get("repos", {}):
+            try:
+                repo = config.repo(name, key)
+                work.git(repo["path"], "ls-remote", "--exit-code", "origin", f"refs/heads/{repo.get('base', 'main')}")
+                place = work.host({"space": name, "repo": key})
+                place.find("shipyard-doctor-no-such-branch")
+                row(f"{name}/{key}: repo and pull requests readable", True)
+                row(f"{name}/{key}: trusted by Claude Code", session.trusted(name, repo["path"]),
+                    "the person runs: ./shipyard permissions")
+                wrong = flow.problems(name, key)
+                row(f"{name}/{key}: its branches, moves and names", not wrong, "; ".join(wrong))
+            except (Refused, OSError, subprocess.SubprocessError) as error:
+                row(f"{name}/{key}", False, str(error))
+    return bad
+
+
+def main():
+    p = argparse.ArgumentParser(prog="shipyard", description=__doc__)
+    sub = p.add_subparsers(dest="name", required=True)
+
+    def add(name, do, help, card=True):
+        s = sub.add_parser(name, help=help)
+        s.set_defaults(do=do)
+        if card:
+            s.add_argument("id")
+        return s
+
+    s = add("file", file_card, "file a card in the inbox", card=False)
+    s.add_argument("--space", required=True)
+    s.add_argument("--title", required=True)
+    s.add_argument("--ask", required=True, help="the request in the asker's own words, or - for stdin")
+    for flag in ("--repo", "--model", "--base"):
+        s.add_argument(flag)
+    s.add_argument("--attended", action="store_true", help="wait for approval of the plan")
+    s.add_argument("--option", action="append", metavar="KEY=VALUE")
+    s.add_argument("--old-id", help="the old app's card this replaces")
+    add("set", set_fields, "change a card that has not started").add_argument("fields", nargs="+")
+    add("show", show, "one card").add_argument("--events", type=int, default=12)
+    add("list", list_cards, "all open cards", card=False).add_argument("--all", action="store_true")
+    add("start", lambda a: work.start(a.id, actor()), "start a card")
+    add("resume", resume, "carry on a stopped card")
+    add("retry", retry, "replace a card's session with a fresh one").add_argument("text", nargs="?")
+    s = add("tell", lambda a: session.wake(a.id, f"A message for you: {a.text}", actor()),
+            "answer or message a card's session")
+    s.add_argument("text")
+    s = add("approve", approve, "approve a plan or result")
+    s.add_argument("what", choices=["plan", "result"])
+    s.add_argument("--pick", action="append", metavar="DECISION=OPTION")
+    s.add_argument("--say", default="")
+    s = add("sendback", lambda a: publish.send_back(a.id, a.text, actor()), "send a card back with feedback")
+    s.add_argument("text")
+    add("ship", lambda a: publish.ship(a.id), "send prepared commits and replies")
+    add("move", lambda a: print(moves.start(a.id, a.key)),
+        "send a card's commits somewhere else too, such as a shared dev branch").add_argument("key")
+    add("moved", lambda a: print(moves.send(a.id, a.key)), "session: send a move you resolved").add_argument("key")
+    add("close", close, "end a card without shipping").add_argument("why")
+    s = add("later", later_steps, "what is left to do after a card ships: show, tick, or say whether to follow up")
+    s.add_argument("do_what", nargs="?", default="show", choices=["show", "tick", "untick", "follow", "leave"])
+    s.add_argument("step", nargs="?", help="for tick and untick: the step's title, or how it starts")
+    s = add("ops", ops, "liaison: record a small run that is done, in the Ops log", card=False)
+    for flag, words in (("--title", "a few words"), ("--ask", "what was asked, in the asker's words"),
+                        ("--ran", "what ran"), ("--result", "what came back")):
+        s.add_argument(flag, required=True, help=words)
+    s.add_argument("--space", help="the first one if not given")
+    s = add("submit", submit, "session: hand over a plan or result")
+    s.add_argument("what", choices=["plan", "result"])
+    s.add_argument("--no-code")
+    s.add_argument("--elsewhere")
+    s = add("test", run_test, "session: run the full tests as evidence")
+    s.add_argument("--command")
+    s.add_argument("--accept-failures", metavar="WHY")
+    s = add("review", lambda a: print(checks.prepare_review(a.id, a.fixes)), "session: make a review round")
+    s.add_argument("--fixes", action="store_true")
+    add("ask", ask, "session: stop for a decision").add_argument("text")
+    s = add("answer", lambda a: parts.answer(a.id, a.number, a.text, "session"), "session: answer a question on a part")
+    s.add_argument("number", type=int)
+    s.add_argument("text")
+    s = add("note", lambda a: store.note(a.id, actor(), "note", a.text), "leave a line on a card")
+    s.add_argument("text")
+    add("watch", lambda a: print("\n".join(watch.once()) or "No open pull requests."), "check pull requests once",
+        card=False)
+    add("tidy", lambda a: print("\n".join(cleanup.once()) or "Nothing to tidy."),
+        "stop sessions and remove worktrees of finished cards", card=False)
+    add("loop", loop, "keep cards moving", card=False).add_argument("--once", action="store_true")
+    add("dashboard", dashboard, "serve the Dashboard on this computer", card=False).add_argument("--port", type=int)
+    s = add("preview", preview, "session: draw a plan or result page to a picture")
+    s.add_argument("what", choices=["plan", "result"])
+    s.add_argument("--phone", action="store_true")
+    s = add("service", lambda a: print("\n".join(getattr(service, a.do_what)())),
+            "run the Dashboard and the loop in the background", card=False)
+    s.add_argument("do_what", choices=["install", "remove", "status"])
+    s = add("doorway", lambda a: print("\n".join(
+        doorway.install(a.only, a.restart) if a.do_what == "install" else getattr(doorway, a.do_what)(a.only))),
+            "offer folders on this computer to the Claude app", card=False)
+    s.add_argument("do_what", choices=["install", "remove", "status"])
+    s.add_argument("only", nargs="?", metavar="NAME")
+    s.add_argument("--restart", action="store_true", help="apply new settings now; ends that doorway's sessions")
+    s = add("liaison", lambda a: print(getattr(liaison, a.do_what)()),
+            "the long-running session that runs Shipyard commands for you", card=False)
+    s.add_argument("do_what", choices=["start", "status", "replace", "off"])
+    s = add("backup", copy, "the encrypted hourly copy: make one, see how it is, or open the newest", card=False)
+    s.add_argument("do_what", choices=["run", "status", "check", "restore"])
+    s.add_argument("folder", nargs="?", help="for restore: an empty folder")
+    add("flow", show_flow, "what each Dashboard button does for your repos, from their settings", card=False).add_argument(
+        "repo", nargs="?", help="one of them: repo, or space/repo")
+    add("permissions", give, "what only the person can give: sign-ins, trust, tokens. Run it in your own terminal", card=False).add_argument(
+        "--list", action="store_true", help="only say what is missing")
+    add("doctor", doctor, "check this computer is ready", card=False)
+    add("_run", lambda a: session.run(a.id), argparse.SUPPRESS)
+    a = p.parse_args()
+    # A new terminal may not know where Claude Code was installed. The services look in these places too.
+    os.environ["PATH"] = f"{os.environ.get('PATH', '')}:{service.PATH}".lstrip(":")
+    try:
+        return 1 if a.do(a) else 0
+    except Refused as error:
+        print(f"shipyard: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

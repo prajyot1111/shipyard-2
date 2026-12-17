@@ -1,0 +1,15 @@
+# What a new card gets when nobody says otherwise. A space or a card can override any line.
+autonomy = "autonomous"    # "attended" waits for approval of the plan; the result always waits
+kind = "feature"           # bug, feature, chore; research (findings, no pull request) or review (of review_pr)
+review_pr = ""             # review: the number of someone else's pull request. Nothing is written on it
+after = ""                 # cards to wait for, "s-4, s-7": it starts once each is at Review or beyond
+stack = false              # with after: branch from that card's branch, and aim at it until it merges
+pair = ""                  # the card making the other half of this change in another repo
+story = "create"           # create, none, or an existing story id
+unit_tests = true          # new tests go in the pull request; off keeps new test files out, the suite still runs
+screenshots = true         # UI changes carry screenshots
+design_doc = true          # the result says how it works and why
+rich_story = true          # fill in the story's description and acceptance criteria
+test_doc = false           # the result says how to test it by hand
+guidance = ""              # a steer in the filer's own words
+short = ""                 # two or three words for the session's name in the app; empty = from the title

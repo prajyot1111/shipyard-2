@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8">
+<style>
+:root{color-scheme:light dark;--bg:#F2F6F6;--box:#FFFFFF;--line:#C7D3D5;--text:#0C1A1E;--soft:#465A61;--accent:#0A927C;--you:#5E4ED8;--warn:#8F5D0C;--bad:#CC3F36;--good:#2A8543}
+:root.dark{--bg:#0A1014;--box:#152027;--line:#293840;--text:#E7F0F2;--soft:#A1B4BB;--accent:#4FD1B8;--you:#A99BFF;--warn:#EBB75F;--bad:#FF8A7A;--good:#7FD49A}
+body{margin:0;padding:2px;background:var(--bg);color:var(--text);font:400 13px/1.5 -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif}
+button{font:inherit;color:var(--text);background:var(--box);border:1px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer}
+</style>
+<script>
+if (location.hash === '#dark') document.documentElement.classList.add('dark');
+addEventListener('load', () => new ResizeObserver(() =>
+  parent.postMessage({ frameHeight: document.documentElement.offsetHeight }, '*')).observe(document.documentElement));
+</script>

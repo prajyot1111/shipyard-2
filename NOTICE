@@ -1,0 +1,7 @@
+Shipyard
+Copyright 2026 Prajyot Kumar Garabadu
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It bundles marked and mermaid, each under the MIT License and as published:
+dashboard/static/vendor/marked.LICENSE and dashboard/static/vendor/mermaid.LICENSE.

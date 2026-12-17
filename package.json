@@ -1,0 +1,9 @@
+{
+  "name": "shipyard",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.66.0"
+  }
+}

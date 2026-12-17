@@ -1,0 +1,20 @@
+# Changelog
+
+One line for each change to Shipyard, newest first. Git has the detail.
+
+- 2026-12-17: The liaison files, starts, sends back and messages cards when the main chat quotes the person's words. Closing still needs their own message.
+- 2026-12-17: The result page folds its long parts (How it works, Tests, later steps), has text to copy, and shows a card's old design note in place.
+- 2026-12-17: Setup starts with Claude checking that it can reach the computer and connecting it, with one line to paste when it cannot (`start.sh`), and `shipyard permissions` asks for everything only the person can give, in one go. Claude does the rest.
+- 2026-12-17: The Dashboard says what approving will do, from each repo's settings, and New card offers only what fits the repo. `shipyard flow` prints it all. Approving can leave a pull request a draft (`after_approval`).
+- 2026-12-17: Runs on Linux as well as a Mac. Setup asks how each repo's team works, with branch and pull request names as settings, and offers channels.
+- 2026-12-17: The liaison can close cards again from Shipyard's own folder.
+- 2026-12-17: Ready to share: a README, a setup guide for agents, a builder skill, one page on who does what, and `RULES.md` for your own rules. Names and team branches are settings.
+- 2026-12-17: Sessions write everything for the person into the plan or the result, and a page that names a file nobody can open is refused.
+- 2026-12-17: Steps for after a card ships are listed on the card and ticked there. When it is done, `shipyard list` and the card ask once whether to follow up.
+- 2026-12-17: Menus on the Dashboard open whole and on screen. A card's More menu was cut off by its panel.
+- 2026-12-17: An encrypted copy of the cards, settings and code goes to a store off this computer every hour (`shipyard backup`).
+- 2026-12-17: A card starts once even when the loop and a person start it together.
+- 2026-12-17: The "cannot be checked" alarm ends with the next good check, and never hides what else waits on you.
+- 2026-12-16: Done shows the last 3 days (`done_days`); older cards are in the Archive, which the board's search also counts.
+- 2026-12-16: The Ops log: `shipyard ops` records a small run the liaison did, straight to Done and off the board.
+- 2026-12-16: Cards have a type (work, personal, research) worked out from what they already say, with a filter on the board in place of the space switch. Personal cards without a repo work as to-dos.

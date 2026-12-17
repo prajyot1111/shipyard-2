@@ -1,0 +1,138 @@
+"""Sending a card's commits elsewhere too, waiting for and stacking on other cards, and cards without code."""
+
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from core import checks, config, moves, publish, session, store, watch, work
+from core.config import Refused
+
+from tests import test_card
+from tests.test_card import sh
+
+MOVES = """
+[spaces.work.repos.app.moves.dev]
+label = "Merge to dev"
+how = "merge"
+to = "dev"
+[spaces.work.repos.app.moves.main]
+label = "Early to main"
+how = "pick"
+to = "main"
+only_base = "trunk"
+"""
+
+
+class MovesTest(unittest.TestCase):
+    started, commit, reviewed, handed_over, pr, set_pr = (getattr(test_card.CardTest, n) for n in (
+        "started", "commit", "reviewed", "handed_over", "pr", "set_pr"))
+
+    def setUp(self):
+        test_card.CardTest.setUp(self)
+        with open(config.CONFIG, "a") as out:
+            out.write(MOVES)
+        sh(self.repo, "git", "push", "-q", "origin", "HEAD:dev", "HEAD:main")
+
+    def other(self, branch, text, name="a.txt"):
+        """Somebody else's commit on a shared branch."""
+        sh(self.repo, "git", "fetch", "-q")
+        sh(self.repo, "git", "checkout", "-q", "--detach", f"origin/{branch}")
+        (self.repo / name).write_text(text)
+        sh(self.repo, "git", "add", ".")
+        sh(self.repo, "git", "commit", "-qm", f"other on {branch}")
+        sh(self.repo, "git", "push", "-q", "origin", f"HEAD:{branch}")
+
+    def at(self, branch, name="a.txt"):
+        sh(self.repo, "git", "fetch", "-q")
+        return work.git(self.repo, "show", f"origin/{branch}:{name}")
+
+    def test_merge_to_dev_is_asked_sent_and_leaves_the_card_alone(self):
+        card_id = self.handed_over()
+        self.other("dev", "theirs\n", "b.txt")
+        head = checks.head(store.get(card_id))
+        self.assertIn("merged", moves.start(card_id, "dev"))
+        self.assertEqual(self.asked[-1], "start a move")
+        self.assertEqual((self.at("dev"), self.at("dev", "b.txt")), ("two", "theirs"))
+        self.assertEqual(checks.head(store.get(card_id)), head)
+        publish.approve_result(card_id)  # still exactly what was handed over
+
+    def test_a_refused_press_sends_nothing_and_a_session_cannot_send_by_itself(self):
+        card_id = self.handed_over()
+        with mock.patch.object(publish, "by_person", side_effect=Refused("no")), self.assertRaises(Refused):
+            moves.start(card_id, "dev")
+        with self.assertRaisesRegex(Refused, "no open approval"):
+            moves.send(card_id, "dev")
+        self.assertEqual(self.at("dev"), "one")
+
+    def test_a_conflict_goes_to_the_session_which_may_add_nothing(self):
+        card_id = self.handed_over()
+        self.other("dev", "theirs\n")
+        self.assertIn("conflicts", moves.start(card_id, "dev"))
+        self.assertIn("shipyard moved", session.pending(card_id)[-1]["text"])
+        tree = config.card_dir(card_id) / "move-dev"
+        with self.assertRaisesRegex(Refused, "unfinished"):
+            moves.send(card_id, "dev")
+        (tree / "a.txt").write_text("both\n")
+        sh(tree, "git", "commit", "-qam", "merged")
+        (tree / "more.txt").write_text("x")
+        sh(tree, "git", "add", ".")
+        sh(tree, "git", "commit", "-qm", "something nobody asked for")
+        with self.assertRaisesRegex(Refused, "nobody approved"):
+            moves.send(card_id, "dev")
+        sh(tree, "git", "reset", "-q", "--hard", "HEAD~1")
+        moves.send(card_id, "dev")
+        self.assertEqual(self.at("dev"), "both")
+        with self.assertRaisesRegex(Refused, "no open approval"):
+            moves.send(card_id, "dev")
+
+    def test_early_to_main_opens_its_own_pull_request(self):
+        card_id = self.handed_over()
+        self.assertIn("file-pr/2", moves.start(card_id, "main"))
+        both = json.loads((config.DATA / "filehost.json").read_text())
+        self.assertEqual((both["2"]["base"], both["2"]["draft"], both["1"]["base"]), ("main", False, "trunk"))
+        self.assertEqual(self.at("main"), "one", "main itself is never pushed to")
+
+    def second(self, **options):
+        card = store.create("work", "Next thing", "do it", "app", options)
+        work.start(card["id"])
+        return store.get(card["id"])
+
+    def test_a_card_waits_for_another_and_can_stack_on_it(self):
+        first = self.started()
+        second = self.second(after=first, stack=True)
+        self.assertEqual(second["state"], "assigned")
+        publish.submit_plan(first)
+        self.commit(first)
+        self.reviewed(first)
+        checks.run_tests(first, "true")
+        (config.card_dir(first) / "result.md").write_text("# Done\n\nBody.\n\n## Risk\nlow\n")
+        publish.submit_result(first)
+        work.start(second["id"])
+        second, parent = store.get(second["id"]), store.get(first)
+        self.assertEqual((second["state"], second["base"]), ("planning", parent["branch"]))
+        self.assertEqual((Path(second["worktree"]) / "a.txt").read_text(), "two\n")
+        publish.approve_result(first)
+        sh(parent["worktree"], "git", "push", "-q", "origin", "HEAD:trunk")
+        self.set_pr(state="merged")
+        watch.once()
+        watch.once()
+        second = store.get(second["id"])
+        self.assertEqual((second["base"], "stack_base" in second["options"]), ("trunk", False))
+
+    def test_a_review_card_reads_someone_elses_branch_and_never_publishes(self):
+        self.handed_over()
+        card = self.second(kind="review", review_pr="1")
+        self.assertEqual((Path(card["worktree"]) / "a.txt").read_text(), "two\n")
+        self.assertIn("Change and commit nothing", work.write_brief(card["id"]).read_text())
+        self.assertIn("Bash(*git commit*)", json.loads(session.settings(card).read_text())["permissions"]["deny"])
+        (config.card_dir(card["id"]) / "plan.md").write_text("# Plan\n")
+        publish.submit_plan(card["id"])
+        (config.card_dir(card["id"]) / "result.md").write_text("# Findings\n")
+        with self.assertRaisesRegex(Refused, "no pull request"):
+            publish.submit_result(card["id"])
+        publish.submit_result(card["id"], no_code="two findings")
+
+
+if __name__ == "__main__":
+    unittest.main()

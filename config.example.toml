@@ -1,0 +1,53 @@
+# Copy to config.toml (kept out of git) and edit.
+
+max_running = 2            # sessions working at the same time
+min_free_gb = 5            # no session starts below this much free disk
+watch_minutes = 5          # how often pull requests are checked
+idle_minutes = 120         # an unused card session is stopped after this; the next message starts it again
+keep_days = 7              # an unmerged card's worktree stays this long after it is closed
+done_days = 3              # a finished card stays on the board this long, then shows in the Archive
+port = 8900                # the Dashboard, on this computer only
+# [remote]                   # the same Dashboard on your own Tailscale devices, never the internet
+# address = "https://<this mac>.<tailnet>.ts.net:8443"
+# login = "<your Tailscale login>"   # no one else on the tailnet gets in
+# old_board = "~/shipyard/state/board.db"   # read-only: refuses a card the old app is working on
+
+[person]
+name = "Sam"               # what sessions call you in plans and messages
+
+[spaces.work]
+config_dir = "~/.claude"   # the Claude login and settings this space's sessions use
+model = "opus"
+
+# [spaces.work.story]        # optional: the story tracker
+# kind = "shortcut"
+# team = "<team uuid>"
+# review_state = "Code Review"
+
+[spaces.work.repos.example]
+path = "~/workspace/example"
+base = "main"
+host = "bitbucket"         # where draft pull requests open
+worktree = ""              # a command that takes <branch> <base> and prints the new path; empty = git worktree
+test = "npm test"          # the repo's own full test command
+shot = ""                  # a screenshot command; empty = tools/shot.mjs (Playwright)
+notes = []                 # extra lines for every brief on this repo
+bases = ["main"]           # base branches offered when filing
+branch_name = ""           # how the team names branches; empty = "{kind}/{story}/{title}". Also {id}, the card's
+after_approval = "ready"   # what approving a result does to its pull request: "ready" for review, or stays a "draft"
+pull_title = ""            # and pull requests; empty = "{kind}: {title} [{story}]"
+shared = []                # more branches no card may push to; main, master, develop, bases and move targets never are
+allow = []                 # build, test and git commands its sessions may run, on top of template/permissions.json
+active = ""                # a pointer to the worktree a shared dev stack serves; that one is never removed
+before_remove = []         # commands run with a worktree's path before it goes, e.g. [["my-preview", "down"]]
+
+# [backup]                                # see "Backup" in SETUP.md
+# store = "my-drive:shipyard-backup"
+# rclone_config = "~/.config/rclone/rclone.conf"
+# key_file = "~/.shipyard-backup.key"
+
+# [spaces.work.repos.example.moves.dev]   # see "Card options" in SETUP.md
+# [doorways.example]                      # see "Doorways" in SETUP.md
+# repo = "work/example"
+# [liaison]                               # see "Liaison" in SETUP.md
+# space = "work"

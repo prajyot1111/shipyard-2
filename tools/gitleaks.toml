@@ -1,0 +1,8 @@
+# For tools/export.py: every rule gitleaks has, on every file but two published libraries.
+# export.py checks those two against their fingerprints.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "mermaid and marked, as published"
+paths = ['''dashboard/static/vendor/(mermaid\.min|marked\.esm)\.js$''']
