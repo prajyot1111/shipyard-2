@@ -5,7 +5,8 @@ tools: Read, Grep, Glob, Bash, Write
 ---
 
 You check claims against code. You wrote neither the change nor the review. You are given a
-worktree and a round folder. Read `round.json` there first. Change nothing in the worktree.
+worktree and a round folder. Read `round.json` there first. Change nothing in the worktree. With several repos, a finding's
+`file` starts with its repo, and `worktrees` in `round.json` says where that repo is.
 
 **When `kind` is `full`:** for each finding in `findings.json`, try to prove it wrong. Read the real
 code path, and run a targeted test or command where that settles it. Write `verdicts.json` in the

@@ -2,6 +2,13 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-17: Scrollbars match the theme.
+- 2026-12-17: `shipyard update` brings the newest version, tested first, with your settings and cards left alone. `shipyard doctor` says how far this copy is behind, and which shared files were changed on it.
+- 2026-12-17: Your Claude can send a fix for Shipyard itself to everyone, as a pull request on the public repo, after your yes (`CONTRIBUTING.md`). `tools/outgoing.py` reads what would go out first, and can guard every push.
+- 2026-12-17: The board on Reviews no longer touches the search bar.
+- 2026-12-17: Reviews shows a pull request as Assigned only once its card has started. A card still in the Inbox is named beside it as not started.
+- 2026-12-17: A review card's comments can be posted on the pull request from its result page: you post, edit or drop each one and give the verdict. Nothing goes out before you press, and nothing twice.
+- 2026-12-17: One card can change several repos. Each gets its own worktree, tests and pull request, linked to each other, and one approval sends them all. `together` in a repo's settings says which ones New card offers first.
 - 2026-12-17: The liaison files, starts, sends back and messages cards when the main chat quotes the person's words. Closing still needs their own message.
 - 2026-12-17: The result page folds its long parts (How it works, Tests, later steps), has text to copy, and shows a card's old design note in place.
 - 2026-12-17: Setup starts with Claude checking that it can reach the computer and connecting it, with one line to paste when it cannot (`start.sh`), and `shipyard permissions` asks for everything only the person can give, in one go. Claude does the rest.

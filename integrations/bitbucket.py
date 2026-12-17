@@ -158,6 +158,37 @@ class Host:
             return {"state": "running"}
         return {"state": "passed" if checks else "none"}
 
+    def has(self, number, text, path=None, line=None) -> bool:
+        """Whether this login said exactly this in this place."""
+        me = _call("GET", "/user")["uuid"]
+        for v in _pages(f"{self.base}/{number}/comments", pagelen=100):
+            there = v.get("inline") or {}
+            if (not v.get("deleted") and (v.get("user") or {}).get("uuid") == me and there.get("path") == path and there.get("to") == line
+                    and ((v.get("content") or {}).get("raw") or "").strip() == text.strip()):
+                return True
+        return False
+
+    def comment(self, number, text, path=None, line=None):
+        """One comment, on a line of the change when it names one. Never the same one twice."""
+        if self.has(number, text, path, line):
+            return
+        body = {"content": {"raw": text}}
+        if path:
+            body["inline"] = {"path": path, **({"to": line} if line else {})}
+        _call("POST", f"{self.base}/{number}/comments", body)
+
+    def stands(self, number) -> str | None:
+        """The verdict this login has given: approve, changes or none."""
+        me = _call("GET", "/user")["uuid"]
+        now = next((p.get("state") for p in _call("GET", f"{self.base}/{number}").get("participants") or []
+                    if (p.get("user") or {}).get("uuid") == me), None)
+        return {"approved": "approve", "changes_requested": "changes"}.get(now)
+
+    def judge(self, number, verdict):
+        """Approve, or request changes, unless this login already stands there."""
+        if self.stands(number) != verdict:
+            _call("POST", f"{self.base}/{number}/{'approve' if verdict == 'approve' else 'request-changes'}")
+
     def reply(self, number, comment, text):
         """Answer a comment once: the same words under the same comment are not posted twice."""
         me = (_call("GET", f"{self.base}/{number}").get("author") or {}).get("account_id")

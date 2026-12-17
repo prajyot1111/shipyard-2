@@ -38,6 +38,11 @@ def _in_use(card, tree, repo) -> str | None:
 def tidy(card) -> str | None:
     """One card. Every step looks at what is there first, so running it again is safe."""
     session.stop(card)
+    return "; ".join(filter(None, map(_tidy, store.each(card)))) or None
+
+
+def _tidy(card) -> str | None:
+    """Its worktree in one repo."""
     if not card["worktree"]:
         return None
     tree, repo, merged = Path(card["worktree"]).resolve(), config.repo(card["space"], card["repo"]), _merged(card)
@@ -64,7 +69,7 @@ def tidy(card) -> str | None:
     if merged and work.git(repo["path"], "branch", "--list", card["branch"]):
         work.git(repo["path"], "branch", "-D", card["branch"])
         gone += f" and the local branch {card['branch']}"
-    store.update(card["id"], worktree=None)
+    store.put(card, worktree=None)
     store.note(card["id"], "shipyard", "tidied", gone)
     return gone
 
@@ -79,11 +84,12 @@ def _kept(card, why) -> str:
 def once() -> list[str]:
     out = []
     for card in store.cards("done"):
-        if card["worktree"] or (card["session"] and not store.events(card["id"], "tidied")):
+        trees = any(one["worktree"] for one in store.each(card))
+        if trees or (card["session"] and not store.events(card["id"], "tidied")):
             try:
                 if said := tidy(card):
                     out.append(f"{card['id']}: {said}")
-                elif not card["worktree"]:
+                elif not trees:
                     store.note(card["id"], "shipyard", "tidied", "stopped its session")
             except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 out.append(f"{card['id']}: could not tidy ({error})")

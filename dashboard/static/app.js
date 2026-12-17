@@ -81,6 +81,7 @@ const name = (who) => ({ person: 'You', duet: 'Claude Duet', liaison: 'The liais
 const btn = (b, main) => `<button type="button" class="btn${main ? ' pri' : ''}" data-do="${b.do}" ${b.to ? `data-to="${esc(b.to)}"` : ''} ${busy.has(card?.id) && b.do !== 'go' ? 'disabled' : ''}>${esc(b.label)}</button>`;
 const ofType = (c) => ui.types.includes(c.type);
 const waiting = () => state.cards.filter((c) => c.waits); // every type, whatever the board shows
+const inRepos = (c) => c.repos.join(' + ');
 const todo = (c) => c.type === 'personal' && !c.repo; // a task of the person's own, with no session
 
 function put(el, html) {
@@ -153,18 +154,18 @@ const menu = (key, label, items) => `<span class="mwrap"><button type="button" c
 /** Of the types shown, those the search finds. */
 function found(list) {
   const q = ui.q.trim().toLowerCase();
-  return list.filter((c) => ofType(c) && (!q || `${c.id} ${c.title} ${c.repo || ''} ${c.story || ''} ${c.old_id || ''}`.toLowerCase().includes(q)));
+  return list.filter((c) => ofType(c) && (!q || `${c.id} ${c.title} ${inRepos(c)} ${c.story || ''} ${c.old_id || ''}`.toLowerCase().includes(q)));
 }
 function shownCards() {
   let list = found(state.cards);
   if (ui.filter === 'you') list = list.filter((c) => c.waits);
-  else if (ui.filter !== 'all') list = list.filter((c) => c.repo === ui.filter);
+  else if (ui.filter !== 'all') list = list.filter((c) => c.repos.includes(ui.filter));
   if (ui.sort === 'new') list = [...list].sort((a, b) => b.updated.localeCompare(a.updated));
   return list;
 }
 
 const tile = (c, id) => `<button type="button" class="tile ${c.tone === 'red' ? 'blocked' : c.tone === 'you' ? 'you' : c.tone === 'work' ? 'work' : ''}${c.id === id ? ' open' : ''}" data-do="card" data-to="${c.id}">
-  <span class="id">${c.id}</span><span class="ti">${esc(c.title)}</span>${c.word ? `<span class="st ${c.tone}">${esc(c.word)}</span>` : ''}<span class="me">${c.attended && !todo(c) && !['Shipping', 'Done'].includes(c.column) ? 'attended · ' : ''}${[c.type === 'work' ? '' : c.type, todo(c) ? '' : c.repo || 'no repo'].filter(Boolean).map(esc).join(' · ')}</span></button>`;
+  <span class="id">${c.id}</span><span class="ti">${esc(c.title)}</span>${c.word ? `<span class="st ${c.tone}">${esc(c.word)}</span>` : ''}<span class="me">${c.attended && !todo(c) && !['Shipping', 'Done'].includes(c.column) ? 'attended · ' : ''}${[c.type === 'work' ? '' : c.type, todo(c) ? '' : inRepos(c) || 'no repo'].filter(Boolean).map(esc).join(' · ')}</span></button>`;
 
 /** Which types are shown. A type that is off still says when one of its cards waits on you. */
 const types = (from = state.cards.filter((c) => c.column !== 'Done')) => `<div role="group" aria-label="Types shown" class="seg">${TYPES.map(([t, label]) => {
@@ -184,7 +185,7 @@ function cards(at) {
     : by(c).length || c === 'Done' ? `<section class="col" aria-label="${c}"><div class="colh"><span class="n">${c}</span>${c === 'Done' ? '<button type="button" class="btn sm" data-do="done">Hide</button>' : ''}<span class="box">${by(c).length}</span></div><div class="tiles" data-keep="t-${c}">${by(c).map((x) => tile(x, at.id)).join('')}</div></section>`
       : `<div class="strip" aria-label="${c}, empty"><span class="box">0</span><span class="v">${c}</span></div>`).join('')}</div>`;
   const table = () => `<div class="tbl cardt"><table><thead><tr><th>Id</th><th>Title</th><th>Stage</th><th>Status</th><th>Repo</th><th>Story</th><th>Changed</th></tr></thead><tbody>
-    ${shown.map((c) => `<tr class="${c.waits ? 'you' : ''}${c.id === at.id ? ' open' : ''}" data-do="card" data-to="${c.id}"><td class="mono">${c.id}</td><td><button type="button" class="plain" data-do="card" data-to="${c.id}">${esc(c.title)}</button></td><td>${c.column}</td><td class="st ${c.tone}">${esc(c.word)}</td><td>${esc(c.repo || '')}</td><td class="mono">${esc(c.story || '')}</td><td class="mono">${ago(c.updated)}</td></tr>`).join('')}</tbody></table></div>`;
+    ${shown.map((c) => `<tr class="${c.waits ? 'you' : ''}${c.id === at.id ? ' open' : ''}" data-do="card" data-to="${c.id}"><td class="mono">${c.id}</td><td><button type="button" class="plain" data-do="card" data-to="${c.id}">${esc(c.title)}</button></td><td>${c.column}</td><td class="st ${c.tone}">${esc(c.word)}</td><td>${esc(inRepos(c))}</td><td class="mono">${esc(c.story || '')}</td><td class="mono">${ago(c.updated)}</td></tr>`).join('')}</tbody></table></div>`;
   const groups = () => `<div class="groups">${COLUMNS.filter((c) => by(c).length && (c !== 'Done' || ui.done)).map((c) => `<h2 class="lbl">${c} · ${by(c).length}</h2>${by(c).map((x) => tile(x, at.id)).join('')}`).join('')}<button type="button" class="btn" data-do="done">${ui.done ? 'Hide' : 'Show'} done cards${!ui.done && asking ? ` · ${asking} to follow up?` : ''}</button></div>`;
   return `<div class="ctl">${views('cards')}<span class="gap"></span><button type="button" class="btn pri" data-do="new">New card</button></div>
     <div class="split"><section class="panel" aria-label="Cards">
@@ -219,7 +220,7 @@ function opsLog() {
 
 function archive(at) {
   const all = lists.archive || [], list = found(all), months = Map.groupBy(list, (c) => new Date(c.ended).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }));
-  const row = (c) => `<button type="button" class="tile${c.id === at.id ? ' open' : ''}" data-do="go" data-to="/archive/${c.id}"><span class="id">${c.id}<span class="gap"></span>${new Date(c.ended).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span class="ti">${esc(c.title)}</span><span class="me">${[c.type === 'work' ? '' : c.type, todo(c) ? '' : c.repo || 'no repo', c.story].filter(Boolean).map(esc).join(' · ')}</span></button>`;
+  const row = (c) => `<button type="button" class="tile${c.id === at.id ? ' open' : ''}" data-do="go" data-to="/archive/${c.id}"><span class="id">${c.id}<span class="gap"></span>${new Date(c.ended).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span class="ti">${esc(c.title)}</span><span class="me">${[c.type === 'work' ? '' : c.type, todo(c) ? '' : inRepos(c) || 'no repo', c.story].filter(Boolean).map(esc).join(' · ')}</span></button>`;
   return `<div class="ctl">${views('archive')}</div><div class="split"><section class="panel" aria-label="Archive">
     <div class="find"><input id="q" class="search" type="search" aria-label="Search the Archive" placeholder="Search by title, id, repo or story" value="${esc(ui.q)}">${types(all)}</div>
     <div class="sortline">${list.length} card${list.length === 1 ? '' : 's'} · finished more than ${state.done_days} days ago</div>
@@ -234,15 +235,16 @@ function status(c) {
   if (todo(c) && c.state === 'inbox') return 'To do';
   if (c.running) return c.state === 'planning' ? 'Writing the plan' : c.state === 'shipping' ? 'Handling news on the pull request' : 'Building';
   return { inbox: 'Not started', assigned: 'Queued: it starts when a session is free', planning: 'Planning, but no session is running', building: 'Building, but no session is running',
-    shipping: c.pull.now?.ci === 'failed' ? 'A check failed on the pull request' : c.does.shipping, done: 'Done' }[c.state] || '';
+    shipping: c.places.some((p) => !p.pull.merged && !p.pull.dropped && p.pull.now?.ci === 'failed') ? 'A check failed on the pull request' : c.does.shipping, done: 'Done' }[c.state] || '';
 }
 
 function actions(c) {
-  const kind = c.waits?.kind, pr = /^https:/.test(c.pull?.url || '') ? { label: 'Open PR', do: 'open', to: c.pull.url } : null;
+  const kind = c.waits?.kind, prs = c.places.filter((p) => /^https:/.test(p.pull.url || '')).map((p) => ({ label: c.places.length > 1 ? `Open PR (${p.repo})` : 'Open PR', do: 'open', to: p.pull.url })), pr = prs[0];
   const plan = c.plan && { label: 'Open plan', do: 'go', to: `/card/${c.id}/plan` }, result = c.result && { label: 'Open result', do: 'go', to: `/card/${c.id}/result` };
   const talk = c.session && c.state !== 'done' && { label: 'Message session', do: 'tell' }, back = { label: 'Send back', do: 'send-back' };
   let main = null, plain = [];
   if (kind === 'plan') [main, plain] = [{ label: 'Approve plan', do: 'approve-plan' }, [back, plan]];
+  else if (c.remarks && c.state === 'result_ready') [main, plain] = [{ label: 'Choose what to post', do: 'go', to: `/card/${c.id}/result` }, [back]];
   else if (kind === 'result') [main, plain] = [{ label: 'Approve result', do: 'approve-result' }, [back, result]];
   else if (kind === 'ship') [main, plain] = [{ label: 'Review and ship', do: 'go', to: `/card/${c.id}/comments` }, [talk, pr]];
   else if (kind === 'question') [main, plain] = [{ label: 'Answer', do: 'tell' }, [plan, result]];
@@ -257,7 +259,7 @@ function actions(c) {
   else [main, plain] = [{ label: 'Resume', do: 'resume' }, [talk, plan]];
   plain = plain.filter(Boolean).slice(0, 2);
   const used = new Set([main, ...plain].filter(Boolean).map((b) => b.label));
-  const more = [plan, result, pr, talk, c.pull?.number && c.state !== 'done' && { label: 'Check the PR now', do: 'check' }, /^https:/.test(c.app || '') && { label: 'Open in the Claude app', do: 'open', to: c.app }, ...(c.moves || []).map((m) => ({ label: m.label, do: 'move', to: m.key })), c.session && { label: 'Copy the terminal command', do: 'copy', to: `claude attach ${c.session.slice(0, 8)}` },
+  const more = [plan, result, ...prs, talk, c.pr && c.state !== 'done' && { label: c.places.length > 1 ? 'Check the PRs now' : 'Check the PR now', do: 'check' }, /^https:/.test(c.app || '') && { label: 'Open in the Claude app', do: 'open', to: c.app }, ...(c.moves || []).map((m) => ({ label: m.label, do: 'move', to: m.key })), c.session && { label: 'Copy the terminal command', do: 'copy', to: `claude attach ${c.session.slice(0, 8)}` },
     { label: 'Add a note', do: 'note' }, c.state !== 'done' && { label: todo(c) ? 'Close without doing it' : 'Close without shipping', do: 'close' }].filter((b) => b && !used.has(b.label));
   return { main, plain, more };
 }
@@ -283,7 +285,8 @@ function pane(c, back) {
   if (!c || c.missing) return `<aside class="pane"><p class="empty">${esc(c?.missing || 'Loading')}</p></aside>`;
   const a = actions(c), tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2', got = receipt(c);
   const doc = (what) => c[what] && `<div class="sec"><div class="lbl">${what}</div><a class="doclink" href="/card/${c.id}/${what}" data-link>${esc(c[what].title)}</a></div>`;
-  const facts = [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch], ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
+  const several = c.places.length > 1, at = several ? c.places.flatMap((p) => [['Repo', p.repo], ['Base', p.base], ['Branch', p.branch], ['Worktree', p.worktree]]) : [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch]];
+  const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
   const t = c.evidence.tests;
   return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane"><div class="phead">
       <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
@@ -295,8 +298,8 @@ function pane(c, back) {
     ${got.length ? `<div class="sec"><div class="lbl">Receipt</div>${got.map((g) => `<div class="t2">${g}</div>`).join('')}</div>` : ''}
     ${laterSteps(c)}
     ${doc('result') || ''}${doc('plan') || ''}
-    ${c.pull.number ? `<div class="sec"><div class="lbl">Pull request</div><div>#${c.pull.number}${c.pull.now ? `, checks ${esc(c.pull.now.ci === 'none' ? 'not run' : c.pull.now.ci)} ${ago(c.pull.now.at)} ago` : ''}</div><div class="t3 small">New comments and failing checks wake the session by themselves${state.loop ? '' : ' once the loop runs. It is off now'}. Replies wait for your Ship.</div></div>` : ''}
-    ${t ? `<div class="sec"><div class="lbl">Checked</div><div class="t2">${esc(t.tail?.at(-1)?.replace(/^=+ | =+$/g, '') || `tests ended with ${t.exit}`)}</div></div>` : ''}
+    ${c.pr ? `<div class="sec"><div class="lbl">Pull request${several ? 's' : ''}</div>${c.places.map(({ repo, pull }) => pull.number ? `<div>${several ? `${esc(repo)} ` : ''}#${pull.number}${pull.merged ? ', merged' : pull.dropped ? ', declined, and the card goes on without it' : pull.now ? `, checks ${esc(pull.now.ci === 'none' ? 'not run' : pull.now.ci)} ${ago(pull.now.at)} ago` : ''}</div>` : `<div class="t3">${esc(repo)}: not changed</div>`).join('')}<div class="t3 small">New comments and failing checks wake the session by themselves${state.loop ? '' : ' once the loop runs. It is off now'}. Replies wait for your Ship.</div></div>` : ''}
+    ${t ? `<div class="sec"><div class="lbl">Checked</div><div class="t2">${esc((t.runs ? t.tail.join(', ') : t.tail?.at(-1))?.replace(/^=+ | =+$/g, '') || `tests ended with ${t.exit}`)}</div></div>` : ''}
     <details class="fold" data-k="ask" ${['inbox', 'assigned'].includes(c.state) ? 'open' : ''}><summary><span class="lbl">What was asked</span></summary><div class="in pre">${esc(c.ask)}</div></details>
     <details class="fold" data-k="facts"><summary><span class="lbl">Facts</span></summary><dl class="in facts">${facts.filter((f) => f[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details>
     <details class="fold" data-k="notes"><summary><span class="lbl">Notes · ${c.notes.length}</span></summary><div class="in">${c.notes.map((n) => `<p class="t2"><b>${esc(name(n.by))}</b>, ${when(n.at)}<br>${esc(n.text)}</p>`).join('') || '<p class="t3">None yet.</p>'}</div></details>
@@ -314,22 +317,26 @@ function attention() {
 
 // ---------- reviews: other people's pull requests ----------
 
-const RCOLS = { Detected: 'Waiting for your review', Assigned: 'Being reviewed', 'Ready to post': 'Findings wait for your approval', Held: 'Quiet for two weeks, or still a draft', Posted: 'Your review is on the pull request' };
+const RCOLS = { Detected: 'Waiting for your review', Assigned: 'Its card is queued or being worked on', 'Ready to post': 'Findings wait for your approval', Held: 'Quiet for two weeks, or still a draft', Posted: 'Your review is on the pull request' };
+/** The newest card that reviews this pull request, while it is on the board. */
+const cardOf = (r) => state?.cards.findLast((c) => c.reviews === String(r.number) && c.repo === r.repo && c.space === r.space && (c.state !== 'done' || c.reviewed));
+/** Where its card stands, in words: a card that nobody started is no review yet. */
+const ofCard = (c) => !c || c.state === 'done' ? '' : `${c.id}, ${{ inbox: 'not started', assigned: 'queued', result_ready: 'ready' }[c.state] || 'being reviewed'}`;
 function reviewRows() {
   const old = (reviews?.quiet_days || 14) * 864e5;
-  return (reviews?.rows || []).map((r) => ({ ...r, key: `${r.repo}-${r.number}`, col: r.answered ? 'Posted' : r.draft || Date.now() - new Date(r.updated) > old ? 'Held' : 'Detected' }));
+  return (reviews?.rows || []).map((r) => ({ ...r, key: `${r.repo}-${r.number}`, card: cardOf(r), col: r.answered || cardOf(r)?.reviewed ? 'Posted' : cardOf(r) && cardOf(r).state !== 'inbox' ? (cardOf(r).state === 'result_ready' ? 'Ready to post' : 'Assigned') : r.draft || Date.now() - new Date(r.updated) > old ? 'Held' : 'Detected' }));
 }
 function reviewScreen() {
   const q = ui.q.trim().toLowerCase(), rows = reviewRows().filter((r) => !q || `${r.title} ${r.by} ${r.number} ${r.repo}`.toLowerCase().includes(q)), sel = rows.find((r) => r.key === ui.rsel);
-  const rtile = (r) => `<button type="button" class="tile${r.key === ui.rsel ? ' open' : ''}" data-do="review" data-to="${esc(r.key)}"><span class="id">#${r.number}<span class="gap"></span>${ago(r.updated)}</span><span class="ti">${esc(r.title)}</span><span class="me">${ui.rview === 'list' ? `<span class="spill">${r.col}</span> ` : ''}${esc(r.by)} · ${esc(r.repo)}</span></button>`;
+  const rtile = (r) => `<button type="button" class="tile${r.key === ui.rsel ? ' open' : ''}" data-do="review" data-to="${esc(r.key)}"><span class="id">#${r.number}<span class="gap"></span>${ago(r.updated)}</span><span class="ti">${esc(r.title)}</span><span class="me">${ui.rview === 'list' ? `<span class="spill">${r.col}</span> ` : ''}${[r.by, r.repo, ofCard(r.card)].filter(Boolean).map(esc).join(' · ')}</span></button>`;
   const order = Object.keys(RCOLS), sorted = [...rows].sort((a, b) => order.indexOf(a.col) - order.indexOf(b.col) || b.updated.localeCompare(a.updated));
   const board = `<div class="cols" data-keep="rcols" style="grid-template-columns:${order.map((c) => rows.some((r) => r.col === c) ? 'minmax(216px,1fr)' : '38px').join(' ')}">${order.map((c) => { const mine = rows.filter((r) => r.col === c); return mine.length ? `<section class="col"><div class="colh"><span class="n">${c}</span><span class="box">${mine.length}</span></div><span class="colx">${RCOLS[c]}</span><div class="tiles" data-keep="r-${c}">${mine.map(rtile).join('')}</div></section>` : `<div class="strip" title="${RCOLS[c]}"><span class="box">0</span><span class="v">${c}</span></div>`; }).join('')}</div>`;
   return `<div class="split first"><section class="panel" aria-label="Reviews"><div class="ptitle"><span class="lbl">Other people's pull requests</span><span class="box">${rows.length}</span><span class="gap"></span><button type="button" class="btn sm" data-do="scan">Scan now</button></div>
-    <p class="say">This list is live from your code host. To have one reviewed, file a card of the kind Review with its number.</p>
+    <p class="say">This list is live from your code host. To have one reviewed, file a card of the kind Review with its number. You choose there what is posted.</p>
     <div class="find"><input id="q" class="search" type="search" aria-label="Search reviews" placeholder="Search by title, author or number" value="${esc(ui.q)}">${menu('rview', ui.rview === 'list' ? 'List' : 'Board', [['list', 'List', ui.rview === 'list'], ['board', 'Board', ui.rview === 'board']])}</div>
     ${(reviews?.trouble || []).map((t) => `<p class="say red">${esc(t)}</p>`).join('')}
     ${!reviews ? '<p class="empty">Reading your code host</p>' : ui.rview === 'list' ? `<div class="rlist">${sorted.map(rtile).join('') || '<p class="empty">No pull requests ask for your review.</p>'}</div>` : board}</section>
-    ${sel ? `<aside class="pane" aria-label="Pull request"><div class="phead"><div class="ptop"><h2>${esc(sel.title)}</h2><button type="button" class="btn sm" data-do="review" data-to="" aria-label="Close">✕</button></div><div class="mono t3 small">#${sel.number} · ${esc(sel.repo)} · ${sel.col}</div><div class="line t2">${RCOLS[sel.col]}</div><div class="acts">${btn({ label: 'Open PR', do: 'open', to: sel.url }, true)}</div></div>
+    ${sel ? `<aside class="pane" aria-label="Pull request"><div class="phead"><div class="ptop"><h2>${esc(sel.title)}</h2><button type="button" class="btn sm" data-do="review" data-to="" aria-label="Close">✕</button></div><div class="mono t3 small">${[`#${sel.number}`, sel.repo, sel.col, ofCard(sel.card)].filter(Boolean).map(esc).join(' · ')}</div><div class="line t2">${RCOLS[sel.col]}</div><div class="acts">${sel.card ? btn({ label: `Open ${sel.card.id}`, do: 'go', to: sel.col === 'Ready to post' ? `/card/${sel.card.id}/result` : `/card/${sel.card.id}` }, true) : ''}${btn({ label: 'Open PR', do: 'open', to: sel.url }, !sel.card)}</div></div>
       <div class="sec"><div class="lbl">From</div>${esc(sel.by)}, raised ${when(sel.raised)}, ${sel.comments} comment${sel.comments === 1 ? '' : 's'}</div><div class="sec"><div class="lbl">About it</div><div class="t2 pre">${esc(sel.about || 'No description.')}</div></div></aside>` : ''}</div>`;
 }
 
@@ -340,7 +347,7 @@ function page(body, at) {
   const c = card, what = at.tab, got = extra[c.id]?.[what === 'files' ? 'files' : 'pull'];
   const open = (what === 'plan' && c.state === 'plan_ready') || (what === 'result' && c.state === 'result_ready');
   // Redrawn only when the document, the card's state or the theme changes, so a half-read page never jumps.
-  const key = JSON.stringify([c.id, what, c[what]?.ref, c.state, c.waits?.line, c.approvals.length, busy.has(c.id), document.documentElement.className, what === 'result' && [c.evidence, c.later], !['plan', 'result'].includes(what) && [got, c.replies]]);
+  const key = JSON.stringify([c.id, what, c[what]?.ref, c.state, c.waits?.line, c.approvals.length, busy.has(c.id), document.documentElement.className, what === 'result' && [c.evidence, c.later, c.remarks], !['plan', 'result'].includes(what) && [got, c.replies]]);
   if (body._page === key) return pins(c, what, open, body);
   document.getElementById('onwords')?.remove();
   const same = body._where === `${c.id}/${what}`, top = scrollY;
@@ -348,7 +355,7 @@ function page(body, at) {
   document.title = `${c.id} ${what} · Shipyard`;
   const label = TABS.find(([t]) => t === what)[1];
   body.innerHTML = `<section class="panel solo"><div class="pghead"><div class="pgtop"><a class="btn sm" href="/card/${c.id}" data-link>← ${c.id}</a><span class="rpill">${esc(c.space)}</span><span class="lbl">${label}</span><span class="gap"></span>
-      ${c.pull.number ? (/^https:/.test(c.pull.url) ? `<a class="mono small" target="_blank" rel="noopener" href="${esc(c.pull.url)}">${esc(c.repo)} · PR #${c.pull.number} ↗</a>` : `<span class="mono small t3">PR #${c.pull.number}</span>`) : ''}</div>
+      ${c.places.filter((p) => p.pull.number).map(({ repo, pull }) => /^https:/.test(pull.url) ? `<a class="mono small" target="_blank" rel="noopener" href="${esc(pull.url)}">${esc(repo)} · PR #${pull.number} ↗</a>` : `<span class="mono small t3">${c.places.length > 1 ? `${esc(repo)} · ` : ''}PR #${pull.number}</span>`).join(' ')}</div>
       <h1></h1><p class="deck" hidden></p><div class="pills"></div></div>
     <div class="tabs" role="tablist" aria-label="Card pages">${TABS.map(([t, l]) => `<a role="tab" class="tab${t === what ? ' on' : ''}" aria-selected="${t === what}" href="/card/${c.id}/${t}" data-link>${l}</a>`).join('')}</div><div class="two"><div class="read"></div><div class="side"></div></div></section>`;
   $('h1', body).textContent = c.title;
@@ -357,9 +364,9 @@ function page(body, at) {
   if (what === 'plan' || what === 'result') { documentPage(c, what, open, body, main, side); pins(c, what, open, body); }
   else if (what === 'files') filesPage(got, main, side);
   else if (!got) main.innerHTML = '<p class="empty">Reading the pull request</p>';
-  else if (got.error || got.none) main.innerHTML = `<p class="empty">${esc(got.error || 'This card has no pull request yet.')}</p>`;
-  else if (what === 'comments') commentsPage(c, got, main, side);
-  else ciPage(got, main, side);
+  else if (got.error || !got.pulls.length) main.innerHTML = `<p class="empty">${esc(got.error || 'This card has no pull request yet.')}</p>`;
+  else if (what === 'comments') commentsPage(c, got.pulls, main, side);
+  else ciPage(got.pulls, main, side);
   if (same) scrollTo(0, top);
 }
 
@@ -385,7 +392,7 @@ function findings(c) {
 function documentPage(c, what, open, body, main, side) {
   const raw = c[what];
   if (!raw) { main.innerHTML = `<p class="empty">There is no ${what} yet.</p><span class="doc" data-drawn></span>`; return; }
-  const doc = read(raw.text), t = what === 'result' && c.evidence.tests, ran = t && { tone: t.exit ? 'amb' : 'grn', text: `${t.exit ? (t.accepted ? 'Failed, and the session says why that is not this change' : 'Failed') : 'Passed'}: ${(t.tail?.at(-1) || `exit ${t.exit}`).replace(/^=+ | =+$/g, '')}` };
+  const doc = read(raw.text), t = what === 'result' && c.evidence.tests, ran = t && { tone: t.exit ? 'amb' : 'grn', text: `${t.exit ? (t.accepted ? 'Failed, and the session says why that is not this change' : 'Failed') : 'Passed'}: ${(t.runs ? t.tail.join(' · ') : t.tail?.at(-1) || `exit ${t.exit}`).replace(/^=+ | =+$/g, '')}` };
   if (raw.note) withNote(doc, raw.note);
   const { el, toc } = draw(doc, { card: c.id, what, lines: ran ? { tests: ran } : {}, ticked: c.later.steps }), draftKey = `draft:${c.id}:${raw.ref}`;
   if (doc.title) $('h1', body).textContent = doc.title;
@@ -403,18 +410,19 @@ function documentPage(c, what, open, body, main, side) {
       ${c.evidence.files.length ? `<h3>Files</h3><p>${c.evidence.files.map((f) => `<a target="_blank" rel="noopener" href="/api/card/${c.id}/file/${esc(f)}">${esc(f.replace('evidence/', ''))}</a>`).join(' · ')}</p>` : ''}`;
     if (t) {
       const run = fold(`${c.id}/evidence/tests`, 'The recorded test run', ran.text, ran.tone);
-      run.insertAdjacentHTML('beforeend', `<pre>${esc(t.command)}\n${esc((t.tail || []).join('\n'))}</pre><p>Exit ${t.exit} at commit <code>${esc(t.head.slice(0, 10))}</code>.${t.accepted ? ` The session accepted the failures, because: ${esc(t.accepted)}` : ''}</p>`);
+      for (const [repo, r] of t.runs ? Object.entries(t.runs) : [['', t]]) run.insertAdjacentHTML('beforeend', `${repo ? `<h4>${esc(repo)}</h4>` : ''}<pre>${esc(r.command)}\n${esc((r.tail || []).join('\n'))}</pre><p>Exit ${r.exit} at commit <code>${esc(r.head.slice(0, 10))}</code>.${r.accepted ? ` The session accepted the failures, because: ${esc(r.accepted)}` : ''}</p>`);
       $('[data-tests]', box).replaceWith(run);
     }
     main.append(box); toc.push(['record', 'The evidence']);
   }
+  if (what === 'result' && c.remarks) toc.push(...remarks(c, open, main, drafts, () => keep.set(draftKey, drafts)));
   if (open || doc.choices.length) {
     const call = document.createElement('section');
     call.id = 'call'; call.className = 'call';
     const given = approval?.picks || {}, off = busy.has(c.id) ? 'disabled' : '';
     call.innerHTML = `<h2>${doc.choices.length ? 'Questions and decisions' : 'Your call'}</h2>${choices(doc.choices, { open, given, drafts })}<div id="pinned"></div>
-      ${open ? `<label class="lbl" for="words">Anything to add</label><textarea id="words" class="ta" rows="3" placeholder="Optional when you approve. To send it back, say what should change.">${esc(drafts._words || '')}</textarea>
-      <div class="acts"><button type="button" class="btn pri big" data-do="approve-${what}" ${off}>Approve ${what}</button><button type="button" class="btn big" data-do="send-back-page" ${off}>Send back</button></div><p class="t2 small does">Approve: ${esc(c.does[what])}</p>` : settled ? `<p class="t2">${receipt(c, what).at(-1)}.</p>` : ''}`;
+      ${open ? `<label class="lbl" for="words">Anything to add</label><textarea id="words" class="ta" rows="3" placeholder="${what === 'result' && c.remarks ? 'Stays on the card and is not posted.' : 'Optional when you approve.'} To send it back, say what should change.">${esc(drafts._words || '')}</textarea>
+      <div class="acts"><button type="button" class="btn pri big" data-do="${what === 'result' && c.remarks ? 'post-review' : `approve-${what}`}" ${off}>${what === 'result' && c.remarks ? '' : `Approve ${what}`}</button><button type="button" class="btn big" data-do="send-back-page" ${off}>Send back</button></div><p class="t2 small does">${what === 'result' && c.remarks ? '' : 'Approve: '}${esc(c.does[what])}</p>` : settled ? `<p class="t2">${receipt(c, what).at(-1)}.</p>` : ''}`;
     main.append(call); toc.push(['call', doc.choices.length ? 'Questions and decisions' : 'Your call']);
     call.addEventListener('input', (e) => {
       if (e.target.dataset.pick) { drafts[e.target.dataset.pick] = e.target.value; for (const o of $$('.opt', e.target.closest('.opts'))) o.classList.toggle('pick', $('input', o).checked); }
@@ -423,12 +431,44 @@ function documentPage(c, what, open, body, main, side) {
       keep.set(draftKey, drafts);
     });
   }
+  if (open && what === 'result' && c.remarks) sayPost(c, main);
   split(el, $('#call', main), open);
   if ($('.fold3', main)) main.insertAdjacentHTML('afterbegin', '<button type="button" class="btn sm foldall" data-do="folds">Open every part</button>');
   const got = receipt(c, what), sent = c.sent_back.filter((b) => b.what === what);
   side.innerHTML = `${open ? '<div class="bx"><div class="lbl">Your call</div><p class="t2">Read it through, or go straight to the end. Select any words, or press + beside a part, to leave a note or ask a question.</p><a class="btn" href="#call">Go to the decision</a></div>' : ''}
     ${toc.length > 2 ? `<nav class="bx toc" aria-label="On this page"><div class="lbl">On this page</div>${toc.map(([id, t]) => `<a href="#${id}">${esc(t)}</a>`).join('')}</nav>` : ''}
     ${got.length || sent.length ? `<div class="bx"><div class="lbl">Receipt</div>${sent.map((b) => `<p class="t2 pre">${esc(name(b.by))} sent it back on ${when(b.at)}: "${esc(b.said)}"</p>`).join('')}${got.map((g) => `<p class="t2">${g}</p>`).join('')}</div>` : ''}`;
+}
+
+/** A review's comments for the pull request: each kept, edited or dropped here, then posted with one press. */
+function remarks(c, open, main, drafts, save) {
+  const r = c.remarks, box = document.createElement('section'), fresh = { of: r.ref, keep: {}, text: {}, verdict: '' }, mine = drafts._remarks = drafts._remarks?.of === r.ref ? drafts._remarks : fresh;
+  const keeps = (x) => mine.keep[x.id] ?? x.keep, says = (x) => mine.text[x.id] ?? x.now, verdict = mine.verdict || r.chosen || 'comment';
+  const where = (x) => x.file ? `${x.file}${x.line ? `:${x.line}` : ''}` : 'the whole pull request', closed = c.state === 'done';
+  const names = { comment: ['Comment only', 'Your comments, and no verdict'], changes: ['Request changes', 'It shows as blocked by you until you approve'], approve: ['Approve', 'It shows as approved by you'] };
+  box.className = 'doc record'; box.id = 'remarks';
+  box.innerHTML = `<h2><span class="sn">✎</span><span>Comments for pull request #${esc(r.number)}</span></h2>
+    <p class="t2">${open ? 'Untick what should not be posted, and change the words as you like. They go out under your name, and only when you press the button below.' : closed ? 'What was posted, and what was not.' : 'Drafted by the session. Nothing is posted yet.'}</p>
+    ${r.comments.map((x) => `<div class="finding remark ${SEV[x.severity]}${open && !x.posted && !keeps(x) ? ' off' : ''}"><div><span class="spill ${SEV[x.severity]}">${esc(x.severity)}</span> <span class="mono t3 small">${esc(where(x))}</span>${x.posted ? ' <span class="spill g">posted</span>' : closed ? ' <span class="spill">not posted</span>' : ''}</div>
+      ${open && !x.posted ? `<label class="drop"><input type="checkbox" data-keep-remark="${esc(x.id)}" ${keeps(x) ? 'checked' : ''}> Post this</label><textarea class="ta" rows="3" data-remark="${esc(x.id)}" aria-label="Comment ${esc(x.id)}, on ${esc(where(x))}">${esc(says(x))}</textarea>${x.file && !x.inline ? '<p class="t3 small">This line is not part of the change, so it goes on the pull request as a whole and names the line.</p>' : ''}` : `<p class="pre">${esc(x.now)}</p>`}</div>`).join('') || '<p>The session found nothing to comment on.</p>'}
+    ${open ? `<fieldset class="choice"><legend>Your verdict</legend><div class="opts">${Object.entries(names).map(([v, [label, means]]) => `<label class="opt${v === verdict ? ' pick' : ''}"><span class="oh"><input type="radio" name="verdict" value="${v}" ${v === verdict ? 'checked' : ''}><b>${label}</b></span>${v === r.verdict ? '<span class="spill c">the session suggests this</span>' : ''}<span class="od">${means}</span></label>`).join('')}</div>${r.because ? `<p class="t2"><b>Why it suggests that:</b> ${inline(r.because)}</p>` : ''}</fieldset>` : ''}`;
+  box.addEventListener('input', (e) => {
+    const { keepRemark, remark } = e.target.dataset;
+    if (keepRemark) { mine.keep[keepRemark] = e.target.checked; e.target.closest('.remark').classList.toggle('off', !e.target.checked); }
+    if (remark) mine.text[remark] = e.target.value;
+    if (e.target.name === 'verdict') { mine.verdict = e.target.value; for (const o of $$('.opt', box)) o.classList.toggle('pick', $('input', o).checked); }
+    save(); sayPost(c, main);
+  });
+  main.append(box);
+  return [['remarks', 'Comments to post']];
+}
+const keptRemarks = () => $$('[data-keep-remark]:checked').map((b) => ({ id: b.dataset.keepRemark, text: $(`[data-remark="${b.dataset.keepRemark}"]`).value.trim() })).filter((k) => k.text);
+const theVerdict = () => $('[name=verdict]:checked')?.value || 'comment';
+/** The button says exactly what it will do. */
+function sayPost(c, at = document) {
+  const b = $('[data-do="post-review"]', at), n = $$('[data-keep-remark]:checked', at).filter((x) => $(`[data-remark="${x.dataset.keepRemark}"]`, at).value.trim()).length;
+  const v = $('[name=verdict]:checked', at)?.value, act = { changes: 'request changes', approve: 'approve' }[v], on = ` #${c.remarks.number}`;
+  if (b) b.textContent = n ? `Post ${n} comment${n === 1 ? '' : 's'} on${on}${act ? ` and ${act}` : ''}` : act ? `${act[0].toUpperCase()}${act.slice(1)}${v === 'changes' ? ' on' : ''}${on}` : 'Finish without posting';
 }
 
 /** What was chosen on the open page: every decision by name, and every question answered. */
@@ -446,21 +486,29 @@ function filesPage(got, main, side) {
   main.innerHTML = got.files.length ? `<p class="t2">${got.files.length} file${got.files.length === 1 ? '' : 's'} · <span class="grn">+${sum('added')}</span> <span class="red">−${sum('removed')}</span></p>${got.files.map((f) => `<details class="file" ${got.files.length < 9 ? 'open' : ''}><summary><span class="mono">${esc(f.path)}</span><span class="grn mono">+${f.added}</span><span class="red mono">−${f.removed}</span></summary><pre class="diff">${f.lines.map((l) => `<span class="${l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : l.startsWith('@@') ? 'hunk' : ''}">${esc(l) || ' '}</span>`).join('')}${f.cut ? '<span class="hunk">The rest is too long to show here.</span>' : ''}</pre></details>`).join('')}` : '<p class="empty">No change yet.</p>';
 }
 
-function commentsPage(c, pr, main, side) {
-  const draft = new Map(c.replies.map((r) => [r.comment, r])), sent = new Map(pr.sent.map((r) => [r.comment, r]));
-  const orphans = c.replies.filter((r) => !pr.comments.some((x) => x.id === r.comment));
-  const item = (id, by, where, text) => { const d = draft.get(id), s = sent.get(id); return `<div class="item"><div class="mono t3 small">${esc(by)}${where ? ` on ${esc(where)}` : ''} ${d ? '<span class="spill y">reply drafted</span>' : s ? '<span class="spill g">answered</span>' : ''}</div><blockquote class="pre">${esc(text)}</blockquote>
-    ${d ? `<label class="lbl" for="r${esc(id)}">Drafted reply</label><textarea id="r${esc(id)}" class="ta" rows="3" data-reply="${esc(id)}">${esc(d.text)}</textarea><label class="drop"><input type="checkbox" data-drop="${esc(id)}"> Drop this reply</label>` : s ? `<p class="t2"><b>You replied:</b> ${esc(s.text)}</p>` : ''}</div>`; };
-  main.innerHTML = [...pr.comments].reverse().map((x) => item(x.id, x.by, x.path && `${x.path}${x.line ? `:${x.line}` : ''}`, x.text)).join('') + orphans.map((r) => item(r.comment, 'A comment that is no longer open', '', '')).join('') || '<p class="empty">No open comments from other people.</p>';
-  const asks = pr.reviews.filter((r) => r.state === 'changes_requested').map((r) => r.by), oks = pr.reviews.filter((r) => r.state === 'approved').map((r) => r.by);
+const inRepo = (pulls, pr) => pulls.length > 1 ? `<h3>${esc(pr.repo)} · #${pr.number}${pr.state === 'open' ? '' : ` · ${esc(pr.state)}`}</h3>` : '';
+const replyKey = (r) => `${r.repo || ''}|${r.comment}`;
+function commentsPage(c, pulls, main, side) {
+  main.innerHTML = pulls.map((pr) => inRepo(pulls, pr) + comments(c, pr)).join('');
+  const said = (pr) => { const who = (state) => pr.reviews.filter((r) => r.state === state).map((r) => r.by), oks = who('approved'), asks = who('changes_requested'); return `<p class="t2">${pulls.length > 1 ? `<b>${esc(pr.repo)}:</b> ` : ''}${oks.length ? `Approved by ${esc(oks.join(', '))}. ` : ''}${asks.length ? `Changes asked by ${esc(asks.join(', '))}.` : ''}${!oks.length && !asks.length ? 'No one has approved or asked for changes yet.' : ''}</p>`; };
   side.innerHTML = `${c.waits && c.state === 'shipping' ? `<div class="bx"><div class="lbl">Ship</div><p class="t2">${esc(c.waits.line)}</p><button type="button" class="btn pri big" data-do="ship" ${busy.has(c.id) ? 'disabled' : ''}>Ship</button><p class="t3 small">Dropped replies are not sent.</p></div>` : ''}
-    <div class="bx"><div class="lbl">Reviewers</div><p class="t2">${oks.length ? `Approved by ${esc(oks.join(', '))}. ` : ''}${asks.length ? `Changes asked by ${esc(asks.join(', '))}.` : ''}${!oks.length && !asks.length ? 'No one has approved or asked for changes yet.' : ''}</p></div><button type="button" class="btn" data-do="reread">Read it again</button>`;
+    <div class="bx"><div class="lbl">Reviewers</div>${pulls.map(said).join('')}</div><button type="button" class="btn" data-do="reread">Read it again</button>`;
+}
+function comments(c, pr) {
+  const drafted = c.replies.filter((r) => !r.repo || r.repo === pr.repo), draft = new Map(drafted.map((r) => [r.comment, r])), sent = new Map(pr.sent.map((r) => [r.comment, r]));
+  const orphans = drafted.filter((r) => !pr.comments.some((x) => x.id === r.comment));
+  const item = (id, by, where, text) => { const d = draft.get(id), s = sent.get(id); return `<div class="item"><div class="mono t3 small">${esc(by)}${where ? ` on ${esc(where)}` : ''} ${d ? '<span class="spill y">reply drafted</span>' : s ? '<span class="spill g">answered</span>' : ''}</div><blockquote class="pre">${esc(text)}</blockquote>
+    ${d ? `<label class="lbl" for="r${esc(replyKey(d))}">Drafted reply</label><textarea id="r${esc(replyKey(d))}" class="ta" rows="3" data-reply="${esc(replyKey(d))}">${esc(d.text)}</textarea><label class="drop"><input type="checkbox" data-drop="${esc(replyKey(d))}"> Drop this reply</label>` : s ? `<p class="t2"><b>You replied:</b> ${esc(s.text)}</p>` : ''}</div>`; };
+  return [...pr.comments].reverse().map((x) => item(x.id, x.by, x.path && `${x.path}${x.line ? `:${x.line}` : ''}`, x.text)).join('') + orphans.map((r) => item(r.comment, 'A comment that is no longer open', '', '')).join('') || '<p class="empty">No open comments from other people.</p>';
 }
 
-function ciPage(pr, main, side) {
-  const tone = { passed: 'g', failed: 'r', running: 'c' }[pr.ci.state] || '', words = { passed: 'All checks passed on the last push.', failed: 'A check failed on the last push.', running: 'Checks are running on the last push.', none: 'No checks have run on the last push.' }[pr.ci.state];
-  main.innerHTML = `<div class="item"><span class="spill ${tone}">${esc(pr.ci.state === 'none' ? 'not run' : pr.ci.state)}</span><p>${words}</p>${pr.ci.name ? `<p>${/^https:/.test(pr.ci.url || '') ? `<a target="_blank" rel="noopener noreferrer" href="${esc(pr.ci.url)}">${esc(pr.ci.name)} ↗</a>` : esc(pr.ci.name)}</p>` : ''}<p class="mono t3 small">commit ${esc((pr.head || '').slice(0, 10))} · ${esc(pr.state)}${pr.draft ? ', draft' : ''}</p></div>`;
+function ciPage(pulls, main, side) {
+  main.innerHTML = pulls.map((pr) => inRepo(pulls, pr) + checks(pr)).join('');
   side.innerHTML = '<button type="button" class="btn" data-do="reread">Read it again</button>';
+}
+function checks(pr) {
+  const tone = { passed: 'g', failed: 'r', running: 'c' }[pr.ci.state] || '', words = { passed: 'All checks passed on the last push.', failed: 'A check failed on the last push.', running: 'Checks are running on the last push.', none: 'No checks have run on the last push.' }[pr.ci.state];
+  return `<div class="item"><span class="spill ${tone}">${esc(pr.ci.state === 'none' ? 'not run' : pr.ci.state)}</span><p>${words}</p>${pr.ci.name ? `<p>${/^https:/.test(pr.ci.url || '') ? `<a target="_blank" rel="noopener noreferrer" href="${esc(pr.ci.url)}">${esc(pr.ci.name)} ↗</a>` : esc(pr.ci.name)}</p>` : ''}<p class="mono t3 small">commit ${esc((pr.head || '').slice(0, 10))} · ${esc(pr.state)}${pr.draft ? ', draft' : ''}</p></div>`;
 }
 
 // ---------- doing things ----------
@@ -480,7 +528,7 @@ function ask({ title, text, fields, yes, ready }) {
   box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p class="t2">${esc(text)}</p>` : ''}${fields}<div class="acts"><button class="btn pri" value="yes">${esc(yes)}</button><button class="btn" value="no" formnovalidate>Cancel</button></div></form>`;
   box.returnValue = 'no'; box.showModal(); $('textarea,input,select', box)?.focus();
   ready?.($('form', box));
-  return new Promise((done) => { box.onclose = () => done(box.returnValue === 'yes' ? Object.fromEntries([...new FormData($('form', box))]) : null); });
+  return new Promise((done) => { box.onclose = () => done(box.returnValue === 'yes' ? { ...Object.fromEntries([...new FormData($('form', box))]), others: $$('[name=also]:checked', box).map((b) => ({ repo: b.value, base: $(`[data-base-of="${b.value}"]`, box).value })) } : null); });
 }
 const words = (hint) => `<textarea class="ta" name="words" rows="5" required aria-label="${esc(hint)}" placeholder="${esc(hint)}"></textarea>`;
 
@@ -490,6 +538,11 @@ function followRepo(form, changed) {
   if (!space) return;
   form.querySelector('#bases').innerHTML = (repo ? space.bases[repo] : [...new Set(Object.values(space.bases).flat())]).map((b) => `<option value="${esc(b)}">`).join('');
   form.base.placeholder = repo ? `${space.base[repo]}, if empty` : "The repo's usual one if empty";
+  const others = repo ? space.repos.filter((r) => r !== repo).sort((a, b) => space.together[repo].includes(b) - space.together[repo].includes(a)) : [], also = form.querySelector('#also');
+  if (also.dataset.of !== `${team}|${repo}`) {
+    also.dataset.of = `${team}|${repo}`; also.hidden = !others.length;
+    also.innerHTML = `<legend>Also changes</legend>${others.map((r) => `<div class="also"><label class="check"><input type="checkbox" name="also" value="${esc(r)}"> ${esc(r)}${space.together[repo].includes(r) ? ' <span class="t3 small">often together</span>' : ''}</label><input class="search" data-base-of="${esc(r)}" aria-label="Base branch in ${esc(r)}" placeholder="${esc(space.base[r])}, if empty" list="b-${esc(r)}"><datalist id="b-${esc(r)}">${space.bases[r].map((b) => `<option value="${esc(b)}">`).join('')}</datalist></div>`).join('')}`;
+  }
   for (const el of form.querySelectorAll('[data-tracker]')) el.hidden = !space.tracker;
   if (form.dataset.team !== team && changed) {
     for (const k of ['unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc']) form[k].checked = !!space.options[k];
@@ -524,6 +577,20 @@ const DO = {
   check: () => run(card.id, 'check', {}, { wait: 'Reading the pull request', done: 'Checked' }),
   'approve-plan': () => run(card.id, 'approve-plan', { ref: card.plan.ref, picks: here().screen === 'page' ? chosen() : {}, words: $('#words')?.value || '' }, { wait: 'Approving', done: 'Plan approved. The session starts building' }),
   'approve-result': () => run(card.id, 'approve-result', { ref: card.result.ref, words: $('#words')?.value || '' }, { wait: 'Approving, then publishing', done: 'Result approved' }),
+  'post-review': async () => {
+    const id = card.id, n = card.remarks.number, body = { ref: card.result.ref, comments: card.remarks.ref, kept: keptRemarks(), verdict: theVerdict(), words: $('#words')?.value || '' };
+    let at;
+    if (body.kept.length || body.verdict !== 'comment') {
+      toast('Reading the pull request', '', true);
+      try { at = await get(`/api/card/${id}/target`); } catch (e) { return toast(e.message, 'red'); }
+      toast('');
+      if (at.moved) {
+        const sure = await ask({ title: `#${n} changed since this review`, text: 'It has new commits that the session did not read. A comment may sit on a line that moved, or be about something already fixed. To have it read again, cancel and send the review back.', fields: '', yes: 'Post anyway' });
+        if (!sure) return;
+      }
+    }
+    run(id, 'post-review', { ...body, seen: at?.head }, { wait: body.kept.length ? 'Posting' : 'Saving', done: body.kept.length || body.verdict !== 'comment' ? `Posted on #${n}` : 'Done. Nothing was posted' });
+  },
   'send-back-page': () => {
     const said = $('#words').value.trim(), picks = Object.entries(chosen());
     if (!said && !card.parts[here().tab].notes.length) { toast('Say what should change, then send it back', 'red'); $('#words').focus(); return; }
@@ -540,7 +607,7 @@ const DO = {
   follow: (to) => run(card.id, 'later-answer', { follow: to === 'yes' }, { wait: 'Saving', done: to === 'yes' ? 'It stays here until the steps are ticked' : 'No follow-up' }),
   finish: () => run(card.id, 'close', { words: 'done' }, { wait: 'Marking it done', done: 'Done' }),
   ship: () => {
-    const body = { drafted: card.replies, replies: card.replies.map((r) => ({ comment: r.comment, text: $(`[data-drop="${r.comment}"]`)?.checked ? '' : $(`[data-reply="${r.comment}"]`)?.value ?? r.text })) };
+    const body = { drafted: card.replies, replies: card.replies.map((r) => ({ ...(r.repo && { repo: r.repo }), comment: r.comment, text: $(`[data-drop="${replyKey(r)}"]`)?.checked ? '' : $(`[data-reply="${replyKey(r)}"]`)?.value ?? r.text })) };
     run(card.id, 'ship', body, { wait: 'Sending', done: 'Shipped' });
   },
   new: async () => {
@@ -553,19 +620,20 @@ const DO = {
       <label>Model<select class="search" name="model">${[...new Set([space.model, 'opus', 'sonnet', 'haiku'])].map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>
       <label class="forwork">Kind<select class="search" name="kind">${[['bug', 'Bug'], ['feature', 'Feature'], ['chore', 'Chore'], ['review', 'Review of a pull request']].map(([v, t]) => `<option value="${v}" ${v === space.options.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Base branch<input class="search" name="base" list="bases" placeholder="The repo's usual one if empty"></label><datalist id="bases"></datalist>
+      <fieldset id="also" class="forone" hidden></fieldset>
       <label class="check"><input type="checkbox" name="attended" ${space.options.autonomy === 'attended' ? 'checked' : ''}> Wait for my approval of the plan</label>
       <details class="fold"><summary><span class="lbl">More options</span></summary><div class="in">
       <label data-tracker>Story<input class="search" name="story" placeholder="Empty creates one; or its id, a link, or none"></label>
       <label>Pull request to review<input class="search" name="review_pr" inputmode="numeric" placeholder="Its number, for a review"></label>
       <label>Start after<input class="search" name="after" placeholder="s-4, s-7"></label>
       <label class="check"><input type="checkbox" name="stack"> Stack on that card's branch</label>
-      <label>Other half, in another repo<input class="search" name="pair" placeholder="s-12"></label>
+      <label>Other half, as a card of its own<input class="search" name="pair" placeholder="s-12"></label>
       <label>Name for its session<input class="search" name="short" placeholder="Two or three words"></label>
       <label>Guidance<textarea class="ta" name="guidance" rows="2" placeholder="Backend only, reuse X"></textarea></label>
       ${[['unit_tests', 'New unit tests in the pull request'], ['screenshots', 'Screenshots of UI changes'], ['rich_story', 'Fill in the story'], ['design_doc', 'How it works, in the result'], ['test_doc', 'How to test it by hand']].map(([k, t]) => `<label class="check" ${k === 'rich_story' ? 'data-tracker' : ''}><input type="checkbox" name="${k}" ${space.options[k] ? 'checked' : ''}> ${t}</label>`).join('')}</div></details></div>`, ready: followRepo });
     if (!got) return;
     const [team, repo] = (got.repo || `${space.name}|`).split('|');
-    const body = got.type === 'personal' ? { words: got.words, title: got.title, space: 'personal' } : { ...got, repo, ...(got.type === 'research' && { kind: 'research' }), space: team, ...Object.fromEntries(['attended', 'stack', 'unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc'].map((k) => [k, !!got[k]])) };
+    const body = got.type === 'personal' ? { words: got.words, title: got.title, space: 'personal' } : { ...got, repo, others: got.kind === 'review' && got.type === 'work' ? [] : got.others, ...(got.type === 'research' && { kind: 'research' }), space: team, ...Object.fromEntries(['attended', 'stack', 'unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc'].map((k) => [k, !!got[k]])) };
     try { const made = await post('/api/file', body); toast(`Filed ${made.id}`); go(`/card/${made.id}`); } catch (e) { toast(e.message, 'red'); }
   },
 };

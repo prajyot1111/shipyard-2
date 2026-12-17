@@ -31,7 +31,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/prajyot1111/shipyard-2/main/
 [start.sh](start.sh) checks for Claude Code and offers to install it, signs you in, downloads Shipyard, and lets your
 Claude work in that folder. After that your Claude does the setup, and you:
 
-1. say how your team works: branches, pull requests, what you want to approve;
+1. say which repos to use and where they are, and how your team works: branches, pull requests, what you want to approve;
 2. run one line your Claude gives you (`./shipyard permissions`), which asks for everything only you can give;
 3. allow the commands it asks about, in "Shipyard setup" in the Claude app, and approve your first result.
 
@@ -67,8 +67,23 @@ It makes a pretend board in that folder and prints two lines to run. Nothing lea
 - Card sessions run by themselves, with an allow list of commands and no way to push. Read
   [template/permissions.json](template/permissions.json) before you trust it with a repo.
 - The optional backup is encrypted on your computer before it leaves.
-- Not built: GitHub pull requests, posting review comments on someone else's pull request, one card across two
-  repos, sessions for personal cards, Windows without WSL.
+- One card can change several repos: one plan and one approval, with tests and a linked pull request in each.
+- A review card reads someone else's pull request. You choose which of its comments are posted, edit them, and give the verdict.
+- Not built: GitHub pull requests, one review card for pull requests in two repos, sessions for personal cards, Windows without WSL.
+
+## Make it yours, and stay up to date
+
+**The code is the same for everyone. What is yours is in files git ignores:** `config.toml` (repos, branches, buttons, how your team
+works), `RULES.md` (how you want Claude to work) and `data/` (your cards). So an update never touches your setup.
+
+- `./shipyard update` brings the newest version: it tries the tests first, keeps your settings, and can go back (`--undo`).
+- `./shipyard doctor` says how far behind you are, and which shared files were changed on your computer.
+- Want something no setting covers? Your Claude offers it here as a new setting, rather than changing only your copy.
+
+## Found a problem? Send the fix
+
+When your Claude sees something wrong in Shipyard itself, it can fix it and, after your yes, open a pull request here, so
+everyone gets it. [CONTRIBUTING.md](CONTRIBUTING.md) tells it how, and what to keep out. It needs a free GitHub account.
 
 ## Licence
 

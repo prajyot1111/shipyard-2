@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from core import checks, config, later, moves, parts, publish, session, store, watch, work
+from core import checks, config, later, moves, parts, publish, remarks, session, store, watch, work
 from core.config import Refused
 
 from . import view
@@ -53,6 +53,12 @@ def approve_result(card_id, body):
     publish.approve_result(card_id, str(body.get("words") or ""))
 
 
+def post_review(card_id, body):
+    same_document(card_id, "result", body)
+    remarks.post(card_id, [k for k in body.get("kept") or [] if isinstance(k, dict)], str(body.get("verdict")),
+                 body.get("comments"), body.get("seen"), str(body.get("words") or ""))
+
+
 def on_part(do):
     """A note or a question on one part, for the version of the document that is on the page."""
     def act_on(card_id, body):
@@ -71,11 +77,11 @@ def ship(card_id, body):
     if "replies" in body:
         path = config.card_dir(card_id) / "replies.json"
         drafted = publish.replies(store.get(card_id))
-        known = {r["comment"] for r in drafted}
-        if body.get("drafted") != drafted or any(r.get("comment") not in known for r in body["replies"]):
+        known = {(r.get("repo"), r["comment"]) for r in drafted}
+        if body.get("drafted") != drafted or any((r.get("repo"), r.get("comment")) not in known for r in body["replies"]):
             raise Refused("The drafted replies changed since you opened this page. Read them again, then ship.")
         was = path.read_text() if path.exists() else "[]"
-        kept = [{"comment": r["comment"], "text": str(r["text"]).strip()} for r in body["replies"]
+        kept = [{**({"repo": r["repo"]} if r.get("repo") else {}), "comment": r["comment"], "text": str(r["text"]).strip()} for r in body["replies"]
                 if str(r.get("text") or "").strip()]
         edited = kept != drafted
         if edited:
@@ -125,7 +131,7 @@ def close(card_id, body):
 
 
 ACTIONS = {
-    "start": lambda i, b: work.start(i, WHO), "approve-plan": approve_plan, "approve-result": approve_result,
+    "start": lambda i, b: work.start(i, WHO), "approve-plan": approve_plan, "approve-result": approve_result, "post-review": post_review,
     "send-back": lambda i, b: publish.send_back(i, str(b.get("words") or ""), WHO), "tell": tell, "resume": resume, "ship": ship,
     "note": lambda i, b: store.note(i, WHO, "note", said(b)), "close": close,
     "move": lambda i, b: moves.start(i, str(b.get("key"))),
@@ -144,8 +150,9 @@ def file_card(body):
     options |= {k: str(body[k]).strip() for k in ("kind", "story", "review_pr", "after", "pair", "guidance", "short")
                 if str(body.get(k) or "").strip()}
     options |= {k: bool(body[k]) for k in ("stack", "unit_tests", "screenshots", "design_doc", "rich_story", "test_doc") if k in body}
+    others = [(str(r.get("repo")), str(r.get("base") or "").strip() or None) for r in body.get("others") or []]
     card = store.create(str(body.get("space")), title, ask, body.get("repo") or None, options,
-                        body.get("model") or None, str(body.get("base") or "").strip() or None, actor=WHO)
+                        body.get("model") or None, str(body.get("base") or "").strip() or None, actor=WHO, others=others)
     work.write_brief(card["id"])
     return {"id": card["id"]}
 
@@ -250,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": str(error)})
         if rest is None:
             return self._answer(lambda: view.card(card_id))
-        if rest in ("files", "pull"):
+        if rest in ("files", "pull", "target"):
             return self._answer(lambda: getattr(view, rest)(card_id))
         frame = re.fullmatch(r"frame/(plan|result)/(\d+)", rest)
         if frame:

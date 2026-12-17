@@ -131,7 +131,9 @@ class MovesTest(unittest.TestCase):
         (config.card_dir(card["id"]) / "result.md").write_text("# Findings\n")
         with self.assertRaisesRegex(Refused, "no pull request"):
             publish.submit_result(card["id"])
+        (config.card_dir(card["id"]) / "comments.json").write_text('{"verdict": "comment", "comments": []}')
         publish.submit_result(card["id"], no_code="two findings")
+        self.assertEqual(store.get(card["id"])["state"], "result_ready")
 
 
 if __name__ == "__main__":

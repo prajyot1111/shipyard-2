@@ -96,7 +96,7 @@ def _start(card_id, actor) -> dict:
     try:
         _stack(card_id)
         _story(card_id)
-        _worktree(card_id)
+        _worktrees(card_id)
     except Refused as error:
         store.update(card_id, needs=f"Could not start: {error}")
         raise
@@ -129,44 +129,75 @@ def _stack(card_id):
     if not before(card):
         raise Refused("It is stacked but names no card: shipyard set <id> after=s-<n>")
     parent = store.get(before(card)[0])
-    if parent["repo"] != card["repo"]:
+    below = {p["repo"]: p for p in store.each(parent)}
+    shares = [one for one in store.each(card) if one["repo"] in below]
+    if not shares:
         raise Refused(f"It is stacked on {parent['id']}, which is in another repo.")
     if merged(parent):
         return
     if parent["state"] == "done" or not parent["branch"]:
         raise Refused(f"It is stacked on {parent['id']}, which ended without merging.")
-    store.update(card_id, base=parent["branch"], options={**card["options"], "stack_base": card["base"]})
+    bases = {}
+    for one in shares:
+        if not parent["more"] or (below[one["repo"]]["pr"].get("number") and not store.over(below[one["repo"]])):  # else nothing there to stand on
+            bases[one["repo"]] = one["base"]
+            store.put(one, base=below[one["repo"]]["branch"])
+    if bases:
+        store.update(card_id, options={**card["options"], "stack_base": bases})
+
+
+def stacked(card) -> dict:
+    """The real base of each repo that still aims at the branch of the card below."""
+    was = card["options"].get("stack_base") or {}
+    return was if isinstance(was, dict) else {card["repo"]: was}  # a name alone: from before cards had several repos
 
 
 def unstack(card_id) -> str | None:
     """Once the card below has merged, aim at the real base. Only a squashed merge needs a rebase."""
     card = store.get(card_id)
-    target = card["options"].get("stack_base")
-    parent = store.get(before(card)[0]) if target else None
-    if not target or parent["state"] != "done":
+    targets = stacked(card)
+    parent = store.get(before(card)[0]) if targets else None
+    if not targets:
         return None
-    if not merged(parent):
+    below = {p["repo"]: p for p in store.each(parent)}
+    if parent["state"] != "done":
+        targets = {k: base for k, base in targets.items() if below[k]["pr"].get("merged")}  # one of its repos can merge first
+        if not targets:
+            return None
+    elif not merged(parent):
         words = f"It is stacked on {parent['id']}, which was closed without merging. Say what should happen."
         if card["needs"] != words:
             store.update(card_id, needs=words)
         return None
-    repo, old, tip = config.repo(card["space"], card["repo"])["path"], card["base"], parent["pr"].get("pushed")
-    git(repo, "fetch", "--quiet", "origin", target)
-    if card["pr"].get("number"):
-        host(card).retarget(card["pr"]["number"], target)
-    options = {k: v for k, v in card["options"].items() if k != "stack_base"}
-    store.update(card_id, base=target, options=options)
-    store.note(card_id, "shipyard", "unstacked", f"{parent['id']} merged, so it now aims at {target}")
-    whole = tip and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", tip, f"origin/{target}"],
-                                   capture_output=True).returncode == 0
-    if not whole and card["state"] in (*store.WORKING, "result_ready", "shipping"):
+    ones, moved = [one for one in store.each(card) if one["repo"] in targets], []
+    for one in ones:
+        target = targets[one["repo"]]
+        repo, old, tip = config.repo(one["space"], one["repo"])["path"], one["base"], below[one["repo"]]["pr"].get("pushed")
+        git(repo, "fetch", "--quiet", "origin", target)
+        if one["pr"].get("number"):
+            host(one).retarget(one["pr"]["number"], target)
+        whole = tip and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", tip, f"origin/{target}"],
+                                       capture_output=True).returncode == 0
+        if not whole:
+            moved.append(f"{within(one, 'in ')}fetch, then `git rebase --onto origin/{target} {tip or old}`")
+    for one in ones:  # only once every repo could be read: a failure above starts over
+        store.put(one, base=targets[one["repo"]])
+    rest = {k: base for k, base in stacked(card).items() if k not in targets}
+    store.update(card_id, options={**{k: v for k, v in card["options"].items() if k != "stack_base"}, **({"stack_base": rest} if rest else {})})
+    aims = " and ".join(dict.fromkeys(targets.values()))
+    store.note(card_id, "shipyard", "unstacked", f"{parent['id']} merged, so it now aims at {aims}")
+    if moved and card["state"] in (*store.WORKING, "result_ready", "shipping"):
         if card["state"] == "result_ready":
             store.move(card_id, "building", "shipyard", f"{parent['id']} merged below it")
-        session.wake(card_id, f"{parent['id']}, the card under yours, has merged, and your base is now {target}. Its commits "
-                              f"are there in another form, so move only your own: fetch, then `git rebase --onto "
-                              f"origin/{target} {tip or old}`. Run the tests and, if you had handed over a result, hand it "
-                              "over again.", "shipyard")
-    return f"now aims at {target}"
+        session.wake(card_id, f"{parent['id']}, the card under yours, has merged, and your base is now {aims}. Its commits "
+                              f"are there in another form, so move only your own: {'; '.join(moved)}. Run the tests and, if you had "
+                              "handed over a result, hand it over again.", "shipyard")
+    return f"now aims at {aims}"
+
+
+def within(one, word="", after=": ") -> str:
+    """Which repo this is about, when the card has more than one."""
+    return f"{word}{one['repo']}{after}" if one.get("more") else ""
 
 
 def _story(card_id):
@@ -186,10 +217,20 @@ def _story(card_id):
     store.note(card_id, "shipyard", "story", f"Created {story}")
 
 
-def _worktree(card_id):
+def _worktrees(card_id):
     card = store.get(card_id)
+    steps = [lambda one: git(config.repo(one["space"], one["repo"])["path"], "fetch", "--quiet", "origin", one["base"])] if card["more"] else []
+    for step, one in [(step, one) for step in (*steps, _worktree) for one in store.each(card)]:  # a wrong base is said before any is made
+        try:
+            step(one)
+        except Refused as error:
+            raise Refused(f"{within(one)}{error}") from None
+
+
+def _worktree(card):
     if card["worktree"] and Path(card["worktree"]).exists():
         return
+    card_id = card["id"]
     repo = config.repo(card["space"], card["repo"])
     branch = card["branch"] or named(card, repo, "branch_name", slug(card["title"]))
     start, pr = card["base"], str(card["options"].get("review_pr") or "")
@@ -198,7 +239,7 @@ def _worktree(card_id):
         if look["state"] != "open":
             raise Refused(f"Pull request #{pr} is {look['state']}.")
         start, branch = look["source"], f"review/{card_id}/pull-request-{pr}"
-        card = store.update(card_id, base=look["into"])
+        card = store.put(card, base=look["into"])
         git(repo["path"], "fetch", "--quiet", "origin", card["base"])
     base = f"origin/{start}"
     git(repo["path"], "fetch", "--quiet", "origin", start)
@@ -212,7 +253,7 @@ def _worktree(card_id):
         path = str(Path(repo["path"] + "-worktrees") / branch.replace("/", "-"))
         new = [] if git(repo["path"], "branch", "--list", branch) else ["-b"]
         git(repo["path"], "worktree", "add", *([*new, branch, path, base] if new else [path, branch]))
-    store.update(card_id, branch=branch, worktree=path)
+    store.put(card, branch=branch, worktree=path)
     store.note(card_id, "shipyard", "worktree", path, branch=branch)
 
 
@@ -233,7 +274,8 @@ def write_brief(card_id) -> Path:
     if o["kind"] == "review" and o.get("review_pr"):
         lines += [f"- This is a review of pull request #{o['review_pr']}, someone else's change. The worktree is at its head: "
                   f"read `git diff origin/{card['base']}...HEAD`, and the code around it. Change and commit nothing, and write "
-                  "nothing on the pull request."]
+                  "nothing on the pull request. The comments worth posting there go in `comments.json`, for the person to post: see "
+                  "\"A review card\" in the card skill."]
     if o["kind"] in store.NO_CODE:
         lines += ["- No code comes out of this card, so there is no pull request, review round or test run. The findings are "
                   "`result.md`, the most important first, each with file and line. Hand over with "
@@ -244,19 +286,23 @@ def write_brief(card_id) -> Path:
                   + (f", at `{other['worktree']}` on `{other['branch']}`" if other["worktree"] else ", not started yet")
                   + f". Read its `plan.md` in `{config.card_dir(other['id'])}` and keep the two in step. Change only your own repo."]
     if o.get("stack_base"):
-        lines += [f"- It is stacked: `{card['base']}` belongs to {before(card)[0]}, which has not merged yet. Leave its commits alone."]
+        lines += [f"- It is stacked: {' and '.join(f'`{c}`' for c in dict.fromkeys(one['base'] for one in store.each(card) if one['repo'] in stacked(card)))} "
+                  f"belongs to {before(card)[0]}, which has not merged yet. Leave its commits alone."]
     lines += [f"- Kind: {o['kind']}. " + ("Attended: hand over the plan and stop until it is approved."
                                          if attended else "Autonomous: write the plan, then carry on."),
               f"- Card folder: `{folder}` (plan, result and evidence go here, never in the repo)"]
-    if card["repo"]:
-        repo = config.repo(card["space"], card["repo"])
-        lines += [f"- Repo: {card['repo']}, targeting `{card['base']}`"]
-        if card["worktree"]:
-            lines += [f"- Worktree: `{card['worktree']}` on branch `{card['branch']}`"]
+    if card["more"]:
+        lines += ["- This card has more than one repo: see \"More than one repo\" in the card skill. Each has its own worktree, tests and "
+                  "pull request, and its own CLAUDE.md, which you read yourself. Change only the repos the work needs."]
+    for one in store.each(card) if card["repo"] else []:
+        repo, own = config.repo(one["space"], one["repo"]), "  " if card["more"] else ""
+        lines += [f"- Repo: {one['repo']}, targeting `{one['base']}`"]
+        if one["worktree"]:
+            lines += [f"{own}- Worktree: `{one['worktree']}` on branch `{one['branch']}`"]
         shot = repo.get("shot") or f"node {config.ROOT / 'tools' / 'shot.mjs'}"
-        lines += [f"- Full test command: `{repo.get('test') or 'find it in the repo'}`",
-                  f"- Screenshots: `{shot}`"]
-        lines += [f"- {n}" for n in repo.get("notes", [])]
+        lines += [f"{own}- Full test command: `{repo.get('test') or 'find it in the repo'}`",
+                  f"{own}- Screenshots: `{shot}`"]
+        lines += [f"{own}- {n}" for n in repo.get("notes", [])]
     if card["story"]:
         lines += [f"- Story: {card['story']} (already created; never create another)"]
     wants = [words for key, words in (

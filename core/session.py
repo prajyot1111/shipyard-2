@@ -128,11 +128,11 @@ def settings(card) -> Path:
                         ("HOME", Path.home())):
         text = text.replace("{" + name + "}", str(value).lstrip("/") if name != "CARD" else value)
     out = json.loads(text.replace("{CLOUD}", "--changes-approved" if cloud_changes_approved(card) else ""))
-    for more in (config.space(card["space"]), config.repo(card["space"], card["repo"]) if card["repo"] else {}):
+    for more in (config.space(card["space"]), *(config.repo(c["space"], c["repo"]) for c in store.each(card) if c["repo"])):
         for kind in ("allow", "deny"):
-            out["permissions"][kind] += more.get(kind, [])
+            out["permissions"][kind] += [r for r in more.get(kind, []) if r not in out["permissions"][kind]]
     if card["options"]["kind"] in store.NO_CODE:
-        out["permissions"]["deny"] += ["Bash(*git commit*)", "Bash(*git add*)", f"Edit(/{card['worktree']}/**)"]
+        out["permissions"]["deny"] += ["Bash(*git commit*)", "Bash(*git add*)", *(f"Edit(/{c['worktree']}/**)" for c in store.each(card))]
     out["env"] = {"SHIPYARD_CARD": card["id"], "SHIPYARD_DATA": str(config.DATA), "SHIPYARD_CONFIG": str(config.CONFIG),
                   "BASH_DEFAULT_TIMEOUT_MS": "1800000", "BASH_MAX_TIMEOUT_MS": "5400000"}
     path = _settings_file(card)
@@ -225,7 +225,7 @@ def _launch(card, text):
     here, started, short = transcript(card), store.events(card["id"], "session_started"), None
     flags = ["--name", name(card), "--remote-control", name(card), "--model", card["model"],
              "--permission-mode", "auto", "--permission-prompts", "none", "--settings", str(settings(card)),
-             "--plugin-dir", str(config.ROOT / "plugin"), "--add-dir", str(config.card_dir(card["id"]))]
+             "--plugin-dir", str(config.ROOT / "plugin"), "--add-dir", str(config.card_dir(card["id"])), *(c["worktree"] for c in store.each(card)[1:] if c["worktree"])]
     size = here.stat().st_size if here else 0
     store.update(card["id"], app=None)  # the session says its link again each time it starts
     if here and _equipped(card, card["session"][:8]) and not _held(card):
