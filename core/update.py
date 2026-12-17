@@ -95,7 +95,8 @@ def run() -> list[str]:
     if tree == _git("rev-parse", "origin/main^{tree}"):
         target = _git("rev-parse", "origin/main")  # nothing of its own is left, so it is the public version again
     else:
-        target = _git("commit-tree", tree, "-p", was, "-p", "origin/main", "-m", "Update from the public version")
+        # Its own name, for a computer where git has none. This commit stays here.
+        target = _git("-c", "user.name=Shipyard", "-c", "user.email=update@shipyard.invalid", "commit-tree", tree, "-p", was, "-p", "origin/main", "-m", "Update from the public version")
     _tested(target)
     if config.CONFIG.exists():
         kept = config.DATA / "backups" / f"config-before-update-{datetime.now():%Y-%m-%d-%H%M%S}.toml"
