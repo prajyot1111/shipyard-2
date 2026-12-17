@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-18: A new New card form: your words first, repos as chips you pick as many of as you need, each with its own base branch, and a line that says what will happen.
 - 2026-12-17: Scrollbars match the theme.
 - 2026-12-17: `shipyard update` brings the newest version, tested first, with your settings and cards left alone. `shipyard doctor` says how far this copy is behind, and which shared files were changed on it.
 - 2026-12-17: Your Claude can send a fix for Shipyard itself to everyone, as a pull request on the public repo, after your yes (`CONTRIBUTING.md`). `tools/outgoing.py` reads what would go out first, and can guard every push.

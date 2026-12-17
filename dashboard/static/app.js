@@ -2,6 +2,7 @@
 import { esc, inline } from './figures.js';
 import { read, draw, choices, fold, opened, prose, withNote } from './doc.js';
 import { split, pin, selecting } from './parts.js';
+import { newCard } from './newcard.js';
 
 const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
 const keep = { get: (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
@@ -523,35 +524,13 @@ async function run(id, action, body, says) {
 }
 
 /** A small form in a dialog. Resolves with its values, or null when cancelled. */
-function ask({ title, text, fields, yes, ready }) {
+function ask({ title, text, fields, yes }) {
   const box = $('#ask');
   box.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${text ? `<p class="t2">${esc(text)}</p>` : ''}${fields}<div class="acts"><button class="btn pri" value="yes">${esc(yes)}</button><button class="btn" value="no" formnovalidate>Cancel</button></div></form>`;
   box.returnValue = 'no'; box.showModal(); $('textarea,input,select', box)?.focus();
-  ready?.($('form', box));
-  return new Promise((done) => { box.onclose = () => done(box.returnValue === 'yes' ? { ...Object.fromEntries([...new FormData($('form', box))]), others: $$('[name=also]:checked', box).map((b) => ({ repo: b.value, base: $(`[data-base-of="${b.value}"]`, box).value })) } : null); });
+  return new Promise((done) => { box.onclose = () => done(box.returnValue === 'yes' ? Object.fromEntries([...new FormData($('form', box))]) : null); });
 }
 const words = (hint) => `<textarea class="ta" name="words" rows="5" required aria-label="${esc(hint)}" placeholder="${esc(hint)}"></textarea>`;
-
-/** The new card's form offers only what the picked repo's settings allow, and starts from its team's defaults. */
-function followRepo(form, changed) {
-  const [team, repo] = form.repo.value.split('|'), space = state.spaces.find((s) => s.name === team);
-  if (!space) return;
-  form.querySelector('#bases').innerHTML = (repo ? space.bases[repo] : [...new Set(Object.values(space.bases).flat())]).map((b) => `<option value="${esc(b)}">`).join('');
-  form.base.placeholder = repo ? `${space.base[repo]}, if empty` : "The repo's usual one if empty";
-  const others = repo ? space.repos.filter((r) => r !== repo).sort((a, b) => space.together[repo].includes(b) - space.together[repo].includes(a)) : [], also = form.querySelector('#also');
-  if (also.dataset.of !== `${team}|${repo}`) {
-    also.dataset.of = `${team}|${repo}`; also.hidden = !others.length;
-    also.innerHTML = `<legend>Also changes</legend>${others.map((r) => `<div class="also"><label class="check"><input type="checkbox" name="also" value="${esc(r)}"> ${esc(r)}${space.together[repo].includes(r) ? ' <span class="t3 small">often together</span>' : ''}</label><input class="search" data-base-of="${esc(r)}" aria-label="Base branch in ${esc(r)}" placeholder="${esc(space.base[r])}, if empty" list="b-${esc(r)}"><datalist id="b-${esc(r)}">${space.bases[r].map((b) => `<option value="${esc(b)}">`).join('')}</datalist></div>`).join('')}`;
-  }
-  for (const el of form.querySelectorAll('[data-tracker]')) el.hidden = !space.tracker;
-  if (form.dataset.team !== team && changed) {
-    for (const k of ['unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc']) form[k].checked = !!space.options[k];
-    form.attended.checked = space.options.autonomy === 'attended';
-    form.model.value = space.model;
-  }
-  form.dataset.team = team;
-}
-document.addEventListener('change', (e) => { if (e.target.dataset.form === 'repo') followRepo(e.target.form, true); });
 
 const DO = {
   go: (to) => go(to),
@@ -611,29 +590,8 @@ const DO = {
     run(card.id, 'ship', body, { wait: 'Sending', done: 'Shipped' });
   },
   new: async () => {
-    const teams = state.spaces.filter((s) => s.name !== 'personal'), space = teams[0] || state.spaces[0], own = state.spaces.some((s) => s.name === 'personal');
-    const pick = (s) => `<option value="${esc(s.name)}|">Not decided yet</option>${s.repos.map((r) => `<option value="${esc(`${s.name}|${r}`)}">${esc(r)}</option>`).join('')}`;
-    const got = await ask({ title: 'New card', yes: 'Add to Inbox', fields: `${words('What should get done? Your exact words go on the card.')}
-      <label>Type<select class="search" name="type"><option value="work">Work</option><option value="research">Research: findings, no pull request</option>${own ? '<option value="personal">Personal: a task of your own, no session</option>' : ''}</select></label>
-      <label>Title<input class="search" name="title" placeholder="Taken from the first sentence if empty"></label><div class="forsession">
-      <label>Repo<select class="search" name="repo" data-form="repo">${teams.length > 1 ? teams.map((s) => `<optgroup label="${esc(s.name)}">${pick(s)}</optgroup>`).join('') : pick(space)}</select></label>
-      <label>Model<select class="search" name="model">${[...new Set([space.model, 'opus', 'sonnet', 'haiku'])].map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>
-      <label class="forwork">Kind<select class="search" name="kind">${[['bug', 'Bug'], ['feature', 'Feature'], ['chore', 'Chore'], ['review', 'Review of a pull request']].map(([v, t]) => `<option value="${v}" ${v === space.options.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <label>Base branch<input class="search" name="base" list="bases" placeholder="The repo's usual one if empty"></label><datalist id="bases"></datalist>
-      <fieldset id="also" class="forone" hidden></fieldset>
-      <label class="check"><input type="checkbox" name="attended" ${space.options.autonomy === 'attended' ? 'checked' : ''}> Wait for my approval of the plan</label>
-      <details class="fold"><summary><span class="lbl">More options</span></summary><div class="in">
-      <label data-tracker>Story<input class="search" name="story" placeholder="Empty creates one; or its id, a link, or none"></label>
-      <label>Pull request to review<input class="search" name="review_pr" inputmode="numeric" placeholder="Its number, for a review"></label>
-      <label>Start after<input class="search" name="after" placeholder="s-4, s-7"></label>
-      <label class="check"><input type="checkbox" name="stack"> Stack on that card's branch</label>
-      <label>Other half, as a card of its own<input class="search" name="pair" placeholder="s-12"></label>
-      <label>Name for its session<input class="search" name="short" placeholder="Two or three words"></label>
-      <label>Guidance<textarea class="ta" name="guidance" rows="2" placeholder="Backend only, reuse X"></textarea></label>
-      ${[['unit_tests', 'New unit tests in the pull request'], ['screenshots', 'Screenshots of UI changes'], ['rich_story', 'Fill in the story'], ['design_doc', 'How it works, in the result'], ['test_doc', 'How to test it by hand']].map(([k, t]) => `<label class="check" ${k === 'rich_story' ? 'data-tracker' : ''}><input type="checkbox" name="${k}" ${space.options[k] ? 'checked' : ''}> ${t}</label>`).join('')}</div></details></div>`, ready: followRepo });
-    if (!got) return;
-    const [team, repo] = (got.repo || `${space.name}|`).split('|');
-    const body = got.type === 'personal' ? { words: got.words, title: got.title, space: 'personal' } : { ...got, repo, others: got.kind === 'review' && got.type === 'work' ? [] : got.others, ...(got.type === 'research' && { kind: 'research' }), space: team, ...Object.fromEntries(['attended', 'stack', 'unit_tests', 'screenshots', 'rich_story', 'design_doc', 'test_doc'].map((k) => [k, !!got[k]])) };
+    const body = await newCard(state);
+    if (!body) return;
     try { const made = await post('/api/file', body); toast(`Filed ${made.id}`); go(`/card/${made.id}`); } catch (e) { toast(e.message, 'red'); }
   },
 };
