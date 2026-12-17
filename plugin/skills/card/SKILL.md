@@ -16,7 +16,7 @@ from another tool counts as their approval.
 | Command | Use |
 |---|---|
 | `shipyard submit <id> plan` | hand over `plan.md` |
-| `shipyard test <id>` | run the full tests and keep the output as evidence |
+| `shipyard test <id>` | run the full tests of every repo you changed, and keep the output as evidence. `--repo <repo>`: only that one |
 | `shipyard review <id>` | make a review round; `--fixes` for a fix check |
 | `shipyard submit <id> result` | check everything, push, open the draft, hand over |
 | `shipyard ask <id> "<question>"` | stop for a decision only the person can make, then end your turn |
@@ -125,9 +125,41 @@ What they must do now, what you did not verify, and the risk stay in open sectio
 `preview <id> result` and look at it. Then `submit <id> result` and end your turn. If nothing needed to change, or the change was made
 in another repo: `submit <id> result --no-code "<why>"` or `--elsewhere <link>`.
 
-A research or review card has no pull request: after the plan, skip Build and Check, and write the
-findings as `result.md`. For a review, judge the change itself and its effect on the code around it.
-Try to prove each finding, and drop what you cannot support.
+A research card has no pull request: after the plan, skip Build and Check, and write the findings as `result.md`.
+
+## A review card
+
+It judges someone else's pull request. Skip Build and Check here too. Judge the change itself and its effect on the
+code around it. Try to prove each finding, and drop what you cannot support. `result.md` explains them to the person.
+
+The comments worth posting go in `comments.json` in the card folder. The page shows each one beside its place, and the
+person posts, edits or drops it. They go out under the person's name, so write as a polite, specific colleague, one point
+each, and say what would fix it. An empty list is fine.
+
+```
+{"verdict": "changes", "because": "F1 loses data.", "comments": [
+  {"id": "F1", "severity": "high", "file": "src/a.py", "line": 41, "text": "The words to post."}]}
+```
+
+`verdict` is what you suggest: `comment`, `changes` or `approve`. `severity` is critical, high, medium or low. `line` is the
+line in their version. Leave out `line`, or `file` too, for a comment on the whole.
+Then `submit <id> result --no-code "<one line>"`.
+
+## More than one repo
+
+When the brief lists several repos, they are one change: one plan, one review, one result, one approval. You start in the
+first repo's worktree and can work in the others by their full paths.
+
+- Read each repo's CLAUDE.md before you change it, and say in the plan what changes where and which side has to merge first.
+- Commit in each worktree you change. A repo you leave alone gets no pull request, so change only what the work needs.
+- `test` runs the tests of every repo with commits. `review` makes one diff, its paths starting with the repo. Give the
+  reviewer and verifier every worktree path.
+- `submit` opens a draft in each changed repo and links them to each other. Write `## Pull request: <repo>` in the result for each
+  repo, or one `## Pull request` for all. Say there which one has to merge first.
+- If one pull request is declined and the person wants the rest to go on, run `shipyard drop <id> <repo>`.
+- News says which `repo` it is from, and each entry in `replies.json` needs the same `repo`.
+
+A card with a `pair` is different: another card, with its own approval, makes the other half.
 
 ## Diagrams
 

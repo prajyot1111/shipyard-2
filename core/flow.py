@@ -4,7 +4,7 @@ The Dashboard shows these words beside its buttons, and `shipyard flow` prints t
 check at setup that every press does what their team expects. `problems` says what cannot work as set.
 """
 
-from . import config, store, work
+from . import config, remarks, store, work
 from .config import Refused
 
 AFTER = ("ready", "draft")
@@ -21,15 +21,27 @@ def tracker(space) -> str | None:
 
 def approve_result(card) -> str:
     """What approving this card's result does."""
+    if remarks.waiting(card):
+        return (f"Posts the comments you keep on pull request #{card['options']['review_pr']}, under your name, with the verdict you pick. "
+                "Then the card is done. Nothing is posted before you press.")
     if card["options"]["kind"] in store.NO_CODE or not card["repo"]:
         return "The card is done. Nothing is pushed or posted."
-    repo, named = config.repo(card["space"], card["repo"]), tracker(card["space"])
-    if keeps_draft(repo):
-        return f"Updates the pull request into {card['base']} and leaves it a draft, for you to mark ready."
-    says = f"Marks the pull request into {card['base']} ready for review"
+    named, repos = tracker(card["space"]), [one for one in store.each(card) if not store.over(one)]
+    if card["more"] and card["state"] == "result_ready":
+        repos = [one for one in repos if one["pr"].get("number")]  # the repos it changed have one by now
+    drafts = [one for one in repos if keeps_draft(config.repo(one["space"], one["repo"]))]
+    ready = [one for one in repos if one not in drafts]
+
+    def into(ones):
+        return (f"pull request{'s' if len(ones) > 1 else ''} into "
+                + " and ".join(one["base"] + (f" ({one['repo']})" if card["more"] else "") for one in ones))
+    if not ready:
+        it = ("them drafts", "them") if len(drafts) > 1 else ("it a draft", "it")
+        return f"Updates the {into(drafts)} and leaves {it[0]}, for you to mark ready."
+    says = f"Marks the {into(ready)} ready for review" + (f", and leaves the {into(drafts)} as {'drafts' if len(drafts) > 1 else 'a draft'}" if drafts else "")
     if named and card["story"]:
         says += f", and moves {card['story']} to {config.space(card['space'])['story'].get('review_state', 'Code Review')}"
-    return says + ". It does not merge."
+    return says + f". It does not merge{' them' if card['more'] else ''}."
 
 
 def approve_plan(card) -> str:
@@ -39,6 +51,9 @@ def approve_plan(card) -> str:
 
 def shipping(card) -> str:
     """What a card in Shipping waits for."""
+    if card["more"]:
+        merged = [one["repo"] for one in store.each(card) if one["pr"].get("merged")]
+        return ((f"Merged in {' and '.join(merged)}. " if merged else "") + "Waiting on reviewers. It is done when every one of its pull requests has merged")
     if card["repo"] and keeps_draft(config.repo(card["space"], card["repo"])) \
             and (card["pr"].get("now") or {}).get("draft", True):
         return "Approved, and its pull request is a draft until you mark it ready. The card is done when it merges"
@@ -56,7 +71,7 @@ def move(card_id, repo, m) -> str:
 def sample(space, key) -> dict:
     """A made-up card in this repo, to say what a real one would do."""
     spec, repo = config.space(space), config.repo(space, key)
-    return {"id": "s-12", "space": space, "repo": key, "base": repo.get("base", "main"), "title": "Show the date", "pr": {}, "branch": None,
+    return {"id": "s-12", "space": space, "repo": key, "base": repo.get("base", "main"), "title": "Show the date", "pr": {}, "more": [], "state": "inbox", "branch": None,
             "story": "sc-345" if spec.get("story") else None, "options": {**config.defaults(), **spec.get("defaults", {}), "kind": "feature"}}
 
 
@@ -72,6 +87,9 @@ def lines(space, key) -> list[tuple]:
            ("Result ready", f"Before you see it, the card's own branch is pushed and a draft pull request opens: \"{work.named(card, repo, 'pull_title', card['title'])}\"."),
            ("Approve result", approve_result(card)),
            ("Ship", "After review comments: pushes the new commits to the card's branch and posts the replies you kept.")]
+    if together := repo.get("together"):
+        out.append(("Several repos", f"New card offers {', '.join(together)} first beside this one. Each repo a card changes gets its own tests and pull request, "
+                    "and one approval covers them all."))
     for m in repo.get("moves", {}).values():
         out.append((m["label"], move("the card", repo, m) + (f" Only on cards that go to {m['only_base']}." if m.get("only_base") else "")))
     return [*out, ("Merging", "Nobody here does it. You or a colleague merge on the code host, and the card is done by itself."),
@@ -89,6 +107,8 @@ def problems(space, key) -> list[str]:
     repo, out = config.repo(space, key), []
     if repo.get("after_approval", "ready") not in AFTER:
         out.append(f"after_approval is {' or '.join(AFTER)}")
+    if lost := [k for k in repo.get("together", []) if k == key or k not in config.space(space)["repos"]]:
+        out.append(f"together names {', '.join(lost)}, which is not another repo of this space")
     wanted = {repo.get("base", "main"), *repo.get("bases", [])}
     if repo.get("bases") and repo.get("base", "main") not in repo["bases"]:
         out.append("bases leaves out the base branch")

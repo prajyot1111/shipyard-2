@@ -15,7 +15,7 @@ from urllib.parse import unquote
 
 from . import config, later, store
 from .config import Refused
-from .work import git
+from .work import git, within
 
 SERIOUS = ("critical", "high", "medium")
 UI = re.compile(r"\.(tsx|jsx|css|scss|less|html|vue|svelte)$")
@@ -29,7 +29,53 @@ def head(card) -> str:
     return git(card["worktree"], "rev-parse", "HEAD")
 
 
-def patch(card, since=None) -> str:
+def ref(card) -> str:
+    """The commit the card is at. With several repos, the commit in each."""
+    return " ".join(f"{one['repo']}:{head(one)}" for one in store.each(card)) if card["more"] else head(card)
+
+
+def commits(one) -> bool:
+    return bool(git(one["worktree"], "rev-list", "--max-count=1", f"{base_ref(one)}..HEAD"))
+
+
+def going(card) -> list[dict]:
+    """The card in each repo it changes, without those whose pull request has merged, or that it goes on without."""
+    if not card["more"]:
+        return [card]
+    return [one for one in store.each(card) if not store.over(one) and (one["pr"].get("number") or commits(one))]
+
+
+def stranded(card) -> list[dict]:
+    """Repos whose pull request merged before the last commits here were sent to it."""
+    return [one for one in store.each(card) if card["more"] and one["pr"].get("merged") and one["pr"].get("pushed")
+            and git(one["worktree"], "rev-list", "--max-count=1", f"{one['pr']['pushed']}..HEAD")]
+
+
+def none_stranded(card):
+    if late := stranded(card):
+        one = late[0]
+        raise Refused(f"{within(one)}Pull request #{one['pr']['number']} has merged, so the commits after {one['pr']['pushed'][:10]} cannot go out with it. "
+                      f"They need a card of their own: keep them on another branch (git branch later/{card['id']}), then take them off this one "
+                      f"(git reset --keep {one['pr']['pushed'][:10]}), and tell the person.")
+
+
+def _same(record, card) -> bool:
+    """Whether this evidence is about exactly the change as it is now."""
+    had = record.get("patches") or {card["repo"]: record["patch"]}  # evidence from before cards had several repos
+    return all(had.get(one["repo"]) == patch(one) for one in going(card))
+
+
+def _diff(card, since=None) -> str:
+    """The change. With several repos, each path starts with its repo."""
+    out = []
+    for one in store.each(card):
+        span = f"{since[one['repo']]}..HEAD" if since else f"{base_ref(one)}...HEAD"
+        named = [f"--src-prefix=a/{one['repo']}/", f"--dst-prefix=b/{one['repo']}/"] if card["more"] else []
+        out.append(git(one["worktree"], "diff", *named, span))
+    return "\n".join(filter(None, out))
+
+
+def patch(card) -> str:
     diff = subprocess.run(["git", "-C", card["worktree"], "diff", f"{base_ref(card)}...HEAD"],
                           capture_output=True, timeout=180)
     out = subprocess.run(["git", "patch-id", "--stable"], input=diff.stdout, capture_output=True, timeout=180)
@@ -38,29 +84,70 @@ def patch(card, since=None) -> str:
 
 def clean(card):
     if git(card["worktree"], "status", "--porcelain"):
-        raise Refused("The worktree has uncommitted changes. Commit or remove them first.")
+        raise Refused(f"{within(card)}The worktree has uncommitted changes. Commit or remove them first.")
     here = git(card["worktree"], "rev-parse", "--abbrev-ref", "HEAD")
     if here != card["branch"]:
-        raise Refused(f"The worktree is on {here}, not {card['branch']}.")
+        raise Refused(f"{within(card)}The worktree is on {here}, not {card['branch']}.")
+
+
+def _all_clean(card):
+    for one in store.each(card):
+        clean(one)
 
 
 # --- tests ---
 
-def run_tests(card_id, command, accept=None) -> dict:
-    """Run the command in the worktree and keep its output and exit code as evidence."""
+def test_all(card_id, command=None, accept=None, only=None) -> dict:
+    """Run the full tests of every repo the card changes, or of one of them, and keep the evidence."""
     card = store.get(card_id)
+    if only and only not in [one["repo"] for one in store.each(card)]:
+        raise Refused(f"{card_id} has no repo {only}. It has {store.names(card)}.")
+    if command and card["more"] and not only:
+        raise Refused("Say which repo the command is for: --repo <key>")
+    jobs = []
+    for one in [c for c in going(card) if only in (None, c["repo"])]:
+        line = command or config.repo(one["space"], one["repo"]).get("test")
+        if not line:
+            raise Refused(f"{within(one)}This repo has no test command set. Add one: test <id> "
+                          f"{'--repo ' + one['repo'] + ' ' if card['more'] else ''}--command \"...\"")
+        jobs.append((one, line))
+    if not jobs:
+        raise Refused("No repo of this card has commits yet, so there is nothing to test.")
+    if not card["more"]:
+        return run_tests(card_id, jobs[0][1], accept)
+    path = config.card_dir(card_id) / "evidence" / "tests.json"
+    for one, line in jobs:
+        made = _run(one, line, accept)
+        runs = {**((_read(path) or {}).get("runs") or {}), one["repo"]: made}
+        path.write_text(json.dumps({
+            "runs": runs, "exit": next((r["exit"] for r in runs.values() if r["exit"]), 0),
+            "accepted": next((r["accepted"] for r in runs.values() if r["accepted"]), None),
+            "tail": [f"{key}: {(r['tail'] or ['no output'])[-1]}" for key, r in runs.items()]}, indent=2))
+    mine = [runs[one["repo"]] for one, _ in jobs]
+    return {"exit": next((r["exit"] for r in mine if r["exit"]), 0), "logs": [r["log"] for r in mine],
+            "tail": [f"{one['repo']}: {line}" for one, _ in jobs for line in runs[one["repo"]]["tail"]]}
+
+
+def run_tests(card_id, command, accept=None) -> dict:
+    """The tests of a card with one repo."""
+    record = _run(store.get(card_id), command, accept)
+    (config.card_dir(card_id) / "evidence" / "tests.json").write_text(json.dumps(record, indent=2))
+    return record
+
+
+def _run(card, command, accept) -> dict:
+    """Run the command in the worktree and keep its output and exit code as evidence."""
     clean(card)
-    folder = config.card_dir(card_id) / "evidence"
+    card_id, folder = card["id"], config.card_dir(card["id"]) / "evidence"
     folder.mkdir(exist_ok=True)
-    log = folder / "tests.log"
-    record = {"head": head(card), "patch": patch(card), "command": command,
+    log = folder / (f"tests-{card['repo']}.log" if card["more"] else "tests.log")
+    record = {"head": head(card), "patch": patch(card), "command": command, "log": log.name,
               "at": datetime.now().isoformat(timespec="seconds")}
     with open(log, "w") as out:
         done = subprocess.run(command, shell=True, cwd=card["worktree"], stdout=out, stderr=subprocess.STDOUT)
-    record |= {"exit": done.returncode, "accepted": accept,
+    record |= {"exit": done.returncode, "accepted": accept if done.returncode or not card["more"] else None,
                "tail": log.read_text(errors="replace").strip().splitlines()[-3:]}
-    (folder / "tests.json").write_text(json.dumps(record, indent=2))
-    store.note(card_id, "session", "tests", f"exit {done.returncode}", **record)
+    store.note(card_id, "session", "tests", f"{within(card)}exit {done.returncode}", **record)
     return record
 
 
@@ -81,19 +168,21 @@ def _read(path):
 def prepare_review(card_id, fixes=False):
     """Make the next round's folder, with the diff a fresh reviewer (or the verifier) reads."""
     card = store.get(card_id)
-    clean(card)
+    _all_clean(card)
     rounds = _rounds(card_id)
     since = None
     if fixes:
         if not rounds:
             raise Refused("There is no review yet, so there are no fixes to check.")
-        since = _read(rounds[-1] / "round.json")["head"]
+        last = _read(rounds[-1] / "round.json")
+        since = last.get("heads") or {card["repo"]: last["head"]}
     folder = config.card_dir(card_id) / "reviews" / str(len(rounds) + 1)
     folder.mkdir(parents=True)
-    span = f"{since}..HEAD" if fixes else f"{base_ref(card)}...HEAD"
-    (folder / "diff.patch").write_text(git(card["worktree"], "diff", span) + "\n")
+    (folder / "diff.patch").write_text(_diff(card, since) + "\n")
+    repos = store.each(card)
     (folder / "round.json").write_text(json.dumps(
-        {"kind": "fixes" if fixes else "full", "head": head(card), "patch": patch(card), "since": since}))
+        {"kind": "fixes" if fixes else "full", "head": ref(card), "heads": {one["repo"]: head(one) for one in repos},
+         "patches": {one["repo"]: patch(one) for one in repos}, "worktrees": {one["repo"]: one["worktree"] for one in repos}, "since": since}))
     store.note(card_id, "session", "review", f"round {folder.name}", scope="fixes" if fixes else "full")
     return folder
 
@@ -122,7 +211,7 @@ def review_state(card) -> dict:
         raise Refused(f"Answer {', '.join(open_ones)} in {folder}/answers.json: "
                       'did is "fixed", "declined" or "no_code", with a why.')
     last_folder, last = rounds[-1]
-    if last["patch"] != patch(card):
+    if not _same(last, card):
         raise Refused("The change is different from the one last reviewed. Run: review --fixes, "
                       "then the verifier agent on that round.")
     if last["kind"] == "fixes":
@@ -136,7 +225,7 @@ def review_state(card) -> dict:
 # What the Dashboard opens from a card's evidence/ and reviews/ folders.
 SHOWN = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 TEXT = {".txt", ".log", ".json", ".md", ".py", ".patch", ".sh", ".sql", ".csv"}
-OWN = {"plan.md", "result.md", "brief.md", "settings.json", "replies.json", "review-inbox.json", "runner.log"}
+OWN = {"plan.md", "result.md", "brief.md", "settings.json", "replies.json", "review-inbox.json", "runner.log", "comments.json"}
 
 
 def readable(card_id, what):
@@ -160,27 +249,36 @@ def readable(card_id, what):
 
 def result_ok(card) -> dict:
     """Everything a result must have, checked in one place. Each refusal names one next step."""
-    clean(card)
+    _all_clean(card)
     folder = config.card_dir(card["id"])
-    git(card["worktree"], "fetch", "--quiet", "origin", card["base"])
-    if not git(card["worktree"], "rev-list", "--max-count=1", f"{base_ref(card)}..HEAD"):
+    for one in store.each(card):
+        git(one["worktree"], "fetch", "--quiet", "origin", one["base"])
+    repos = going(card)
+    if not any(commits(one) for one in repos):
         raise Refused("There are no commits to ship. If that is right, use: submit result --no-code <why>")
-    merge = subprocess.run(["git", "-C", card["worktree"], "merge-tree", "--write-tree",
-                            base_ref(card), "HEAD"], capture_output=True, text=True)
-    if merge.returncode != 0:
-        raise Refused(f"The branch conflicts with {card['base']}. Rebase, then test and review again.")
+    for one in repos:
+        if card["more"] and not commits(one):
+            raise Refused(f"{within(one)}Pull request #{one['pr']['number']} has nothing in it that {one['base']} lacks. If it has merged, wait for the "
+                          f"next check. If the change was taken out, ask the person to decline it, then run: drop {card['id']} {one['repo']}")
+        merge = subprocess.run(["git", "-C", one["worktree"], "merge-tree", "--write-tree",
+                                base_ref(one), "HEAD"], capture_output=True, text=True)
+        if merge.returncode != 0:
+            raise Refused(f"{within(one)}The branch conflicts with {one['base']}. Rebase, then test and review again.")
     review = review_state(card)
     tests = _read(folder / "evidence" / "tests.json")
-    if not tests or tests["patch"] != patch(card):
-        raise Refused("The full tests have not run on this exact change. Run: test")
-    if tests["exit"] != 0 and not tests["accepted"]:
-        raise Refused("The tests failed. Fix them, or if the failures are not from this change, prove it "
-                      "on the base and run: test --accept-failures <why>")
+    runs = (tests or {}).get("runs") or {card["repo"]: tests}
+    for one in repos:
+        ran = runs.get(one["repo"])
+        if not ran or ran["patch"] != patch(one):
+            raise Refused(f"{within(one)}The full tests have not run on this exact change. Run: test")
+        if ran["exit"] != 0 and not ran["accepted"]:
+            raise Refused(f"{within(one)}The tests failed. Fix them, or if the failures are not from this change, prove it "
+                          f"on the base and run: test{within(one, ' --repo ', '')} --accept-failures <why>")
     result = folder / "result.md"
     if not result.exists() or "## Risk" not in result.read_text():
         raise Refused(f"{result} is missing, or has no '## Risk' section.")
     if card["options"]["screenshots"]:
-        touched = git(card["worktree"], "diff", "--name-only", f"{base_ref(card)}...HEAD").splitlines()
+        touched = [f for one in repos for f in git(one["worktree"], "diff", "--name-only", f"{base_ref(one)}...HEAD").splitlines()]
         shots = [p for p in (folder / "evidence").glob("*") if p.suffix in (".png", ".jpg")]
         if any(UI.search(f) for f in touched) and not shots and "No screenshot:" not in result.read_text():
             raise Refused("This changes the UI and has no screenshot in evidence/. Take one, or write "

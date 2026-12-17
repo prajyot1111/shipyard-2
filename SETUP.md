@@ -75,10 +75,24 @@ npx playwright install chromium     # on Linux it may also need: npx playwright 
 
 1. Do you already use the first Shipyard? (You can see: `ls ~/shipyard/state/board.db`.) If so, this one is set up beside
    it, and step 8 brings cards over. Both can run until they say otherwise.
-2. Which repos should it work on? Look for clones yourself first and offer the list.
+2. Which repos should it work on, and where is each one? Look for clones yourself first and offer the list with its paths. See
+   "Their repos" below.
 3. What should sessions call you?
 4. Do you want any of these now? A backup, the Dashboard on your phone (Tailscale), Shortcut stories. Each can wait.
 5. Do you want separate channels for work, personal things and Shipyard itself?
+
+**Their repos.** Settle these for every repo, and read the list back before you write it. Fill in what you can find, and
+**ASK** only for the rest:
+
+- **Where it is on this computer**: the full path. Not here yet: ask for its address and where to put it, then clone it.
+  Moved or more than one clone: ask which one they work in. The path must open, and its `origin` must be on Bitbucket.
+- **What to call it**: a short name for cards and buttons, such as `api`.
+- **Its usual branch, and how its full tests run.** Try the test command once and say how long it takes.
+- **Anything it needs to run**: files git ignores, such as `.env`, or a script of theirs that makes a working copy
+  (`worktree`). A card works in a fresh copy, which has only what git has.
+- **Which repos change together**, such as a backend and its web app. One card can change several at once, and `together`
+  makes New card offer those first. Repos that change together belong in the same space.
+- **Whose it is**: repos for another client or team, with another Claude login, go in a space of their own.
 
 Then each repo's flow. Look before you ask: the default branch, the newest remote branches
 (`git for-each-ref --sort=-committerdate --count=30 refs/remotes`), the last merges, `CONTRIBUTING` and the CI files.
@@ -126,6 +140,7 @@ path = "~/code/myrepo"        # an existing clone with an origin
 base = "main"                 # the branch pull requests target
 host = "bitbucket"
 test = "npm test"             # the repo's full test command
+together = ["myweb"]          # another repo here that often changes with it; leave it out when there is none
 
 [liaison]
 space = "work"
@@ -133,6 +148,9 @@ space = "work"
 [doorways.shipyard]           # where the builder starts, from the Claude app
 path = "~/shipyard-2"
 ```
+
+**Everything personal goes here or in `RULES.md`, never in Shipyard's other files.** Those are the same for everyone, and updates
+replace them. A wish no setting covers: note it, and once they are set up offer it as a new setting (`CONTRIBUTING.md`).
 
 Optional keys: `max_running` (2), `min_free_gb` (5), `watch_minutes` (5), `idle_minutes` (120), `keep_days` (7).
 
@@ -153,7 +171,7 @@ Done when the list is empty.
 
 ## 6. Check it works
 
-1. `./shipyard doctor` says `ok` on every line. Each `FIX` line says what to do. For Bitbucket, 401 is a wrong token; 403 or
+1. `./shipyard doctor` says `ok` on every line. (A `note` line tells how this copy compares with the public version. It is no problem.) Each `FIX` line says what to do. For Bitbucket, 401 is a wrong token; 403 or
    404 a missing scope, or an account that cannot see that repo. They run step 5 again: it asks for a new one.
 2. `python3 -m unittest discover tests` passes. It touches no real repo. On a failure, report the test's name and stop.
 3. `./shipyard flow` prints, for each repo, every button and what pressing it will do, worked out from the settings. `FIX` lines
@@ -203,8 +221,11 @@ Keep this in your own memory, with the path filled in:
 > the limits: read it before acting on anything about Shipyard. To run something or see what waits, message the session
 > called "Shipyard liaison", with their own words quoted. A new one takes over every day: look it up by name each time, and
 > take the newest that is running. If none is, wait five minutes: it comes back by itself. To change Shipyard, start a session in the Shipyard folder as its builder. Only they approve
-> and ship, on the Dashboard. How they want things done is in `RULES.md`: when they tell me a lasting wish, I have it put
-> where "Fine-tuning" says.
+> and ship, on the Dashboard. When something in Shipyard itself is wrong, offer to have the builder fix it, and then to send the
+> fix to everyone as a pull request (`CONTRIBUTING.md` there): it is public, so each one needs their yes. How they want things done is in `RULES.md`: when they tell me a lasting wish, I have it put
+> where "Fine-tuning" says. Shipyard's code is shared: a wish becomes a setting, or a pull request for everyone, never a private
+> change to the code. About once a week I ask the liaison to run `./shipyard doctor`, tell my person about updates and drift it
+> notes, and offer to have them handled.
 
 **Channels.** If they said yes to channels, make the ones in "Channels" in `docs/WORKING.md` where you can make
 channels, with one line each on what belongs there. Where you cannot, give them the names and lines to make
@@ -212,6 +233,9 @@ themselves. Do it before the first card, so work is apart from the start. Rememb
 
 **ASK** whether they have rules to start with (how plans should read, hours, what to always ask). The liaison writes them
 to `RULES.md`, one a line.
+
+**Did a step here fail, or say something wrong?** Note it, and once they are set up, offer to send the fix as `CONTRIBUTING.md`
+says, so the next person does not meet it.
 
 ## 10. Finished when
 
@@ -278,6 +302,15 @@ push). Syntax: `"Bash(make test:*)"`. Base denies stay. Changes apply to the nex
 Set when filing (the Dashboard's form, or `--option key=value`), or before a card starts with
 `./shipyard set <id> key=value`. Defaults and meanings are in `template/card.toml`; a space can change
 them under `[spaces.<name>.defaults]`. `bases` under a repo lists the base branches the form offers.
+
+**Several repos on one card.** Pick the first repo in New card and tick the others under "Also changes", or file with
+`--repo api --repo web:release` (`:` gives that repo another base). One session plans and builds all of it, each changed repo
+runs its own tests and gets its own pull request, and one approval sends them all. The card is done when every one has
+merged. A repo the work did not need is left alone. Two cards that name each other with `pair` are for halves to approve apart.
+
+**Reviews.** A card of the kind review, with `review_pr`, reads someone else's pull request. Its result page lists the comments it
+would make. The person ticks, edits or drops each, picks comment only, request changes or approve, and presses the button. The
+token needs write for pull requests.
 
 A repo can also offer **moves**, extra ways out for a card's commits beside its own pull request:
 
@@ -407,5 +440,6 @@ When a card is done:
 | Backup | delete `[backup]` (copies already in the store stay) |
 | Liaison | `./shipyard liaison off`, delete `[liaison]` |
 | Doorways | `./shipyard doorway remove`, delete `[doorways.*]` |
+| The last update | `./shipyard update --undo` |
 | Services | `./shipyard service remove` |
 | Settings, install | delete `config.toml` and `node_modules/` (cards stay in `data/`) |

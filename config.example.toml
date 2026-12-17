@@ -33,6 +33,7 @@ test = "npm test"          # the repo's own full test command
 shot = ""                  # a screenshot command; empty = tools/shot.mjs (Playwright)
 notes = []                 # extra lines for every brief on this repo
 bases = ["main"]           # base branches offered when filing
+together = []              # repos of this space that often change with this one; New card offers them first
 branch_name = ""           # how the team names branches; empty = "{kind}/{story}/{title}". Also {id}, the card's
 after_approval = "ready"   # what approving a result does to its pull request: "ready" for review, or stays a "draft"
 pull_title = ""            # and pull requests; empty = "{kind}: {title} [{story}]"

@@ -20,7 +20,8 @@ write: one rule, their meaning, then read it back to them. The other places are 
 |---|---|
 | what is waiting, or running | `./shipyard list` |
 | one card | `./shipyard show <id>` |
-| a new card | `./shipyard file --space <space> --repo <repo> --title "..." --ask "..."` (`--attended` to approve the plan first, `--option short="two words"` for its session's name) |
+| a new card | `./shipyard file --space <space> --repo <repo> --title "..." --ask "..."` (`--attended` to approve the plan first, `--option short="two words"` for its session's name). One change in several repos: give `--repo` again for each, `--repo <repo>:<branch>` for another base |
+| someone's pull request reviewed | `./shipyard file ... --option kind=review --option review_pr=<number>`. They choose on its result page what is posted |
 | a card started | `./shipyard start <id>` |
 | feedback on a plan or result | `./shipyard sendback <id> "..."` |
 | a message to a card's session | `./shipyard tell <id> "..."` |
@@ -48,6 +49,10 @@ write: one rule, their meaning, then read it back to them. The other places are 
 - A Done card in `list` that says `ask: follow up on ...?` has steps left for after it shipped. Pass that
   question on with the list, word for word. When they answer, record it: `later <id> follow` for yes, `leave`
   for no. It is asked once. Tick a step only when they say it is done.
+- Shipyard itself does something wrong, such as a command that fails or a button that does not do what it says: tell the person what you
+  saw, and that the builder can fix it and offer the fix to everyone. Do not work around it in silence.
+- `./shipyard doctor` ends with `note` lines: how far this copy is behind the public version, and shared files changed here. Pass them on when
+  you run it. The builder updates, after the person's yes.
 - Read a plan or result before you describe it, and say what you did not check.
 - Answer in a few plain lines, with the card's id and name. No em-dashes.
 

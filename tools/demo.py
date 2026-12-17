@@ -44,20 +44,21 @@ subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(repo)], c
 subprocess.run(["git", "-C", str(repo), "-c", "user.name=Demo", "-c", "user.email=demo@example.com", "commit", "-q", "--allow-empty", "-m", "Begin"], check=True)
 subprocess.run(["git", "-C", str(repo), "branch", "test-site"], check=True)
 (where / "config.toml").write_text("min_free_gb = 0\n" + "".join(
-    f"[spaces.{s}]\n" + "".join(REPO.format(s, r, repo) + ('after_approval = "draft"\n' if r == "harvest" else "") for r in repos)
+    f"[spaces.{s}]\n" + "".join(REPO.format(s, r, repo) + {"harvest": 'after_approval = "draft"\n', "orbit-web": 'together = ["orbit-api"]\n'}.get(r, "") for r in repos)
     for s, repos in (("work", ("orbit-api", "orbit-web")), ("client", ("harvest",)), ("personal", ("tidewater",))))
     + FLOWS)
 
 
-def card(space, repo_key, title, state="inbox", needs=None, question=False, attended=True, kind="feature", ago=0, steps=False, **pr):
+def card(space, repo_key, title, state="inbox", needs=None, question=False, attended=True, kind="feature", ago=0, steps=False, others=(), review="", **pr):
     made = store.create(space, title, f"{title}.\nKeep it small and test it.", repo_key,
-                        {"autonomy": "attended" if attended else "autonomous", "kind": kind}, actor="demo")["id"]
+                        {"autonomy": "attended" if attended else "autonomous", "kind": kind, "review_pr": review}, actor="demo", others=others)["id"]
     folder = config.card_dir(made)
     if state not in ("inbox", "assigned", "planning"):
         shutil.copy(ROOT / "template" / "example-plan.md", folder / "plan.md")
     if state in ("result_ready", "shipping", "done"):
         shutil.copy(ROOT / "template" / "example-result.md", folder / "result.md")
-        evidence(folder)
+        if kind not in store.NO_CODE:
+            evidence(folder)
     if state == "done" and not steps:
         text = (folder / "result.md").read_text()
         (folder / "result.md").write_text(text[:text.index("## After this ships")] + text[text.index("## Pull request"):])
@@ -104,6 +105,36 @@ shipping = card("work", "orbit-api", "Fix time zone on invoices", "shipping", "R
 card("work", "orbit-web", "Split the notifications module into three", "shipping", number=2, url="file-pr/2",
      now={"ci": "failed", "at": store.now()})
 card("work", "orbit-api", "Remove the legacy exporter", "done")
+both = card("work", "orbit-api", "Show the export's progress in the report list", "result_ready", others=[("orbit-web", None)],
+            number=5, url="file-pr/5")
+store.put(store.each(store.get(both))[1], pr={"number": 6, "url": "file-pr/6"})
+runs = {key: {"command": line, "exit": 0, "head": "b72e1c4d90aa", "accepted": None, "tail": [said]}
+        for key, line, said in (("orbit-api", "pytest", "88 passed"), ("orbit-web", "npm test", "212 passed"))}
+(config.card_dir(both) / "evidence" / "tests.json").write_text(json.dumps({"runs": runs, "exit": 0, "accepted": None, "tail": [
+    f"{key}: {r['tail'][0]}" for key, r in runs.items()]}))
+halves = card("work", "orbit-web", "Invite a colleague by link", "shipping", others=[("orbit-api", None)], number=7, url="file-pr/7")
+store.put(store.each(store.get(halves))[1], pr={"number": 8, "url": "file-pr/8", "merged": "b72e1c4d90aa"})
+theirs = card("work", "orbit-api", "Review: cache the report totals", "result_ready", kind="review", review="4")
+(config.card_dir(theirs) / "result.md").write_text("""# Cache the report totals
+
+The cache is a good idea and the numbers are right, but two people editing one report can now see each other's old total.
+
+## What it does today
+
+Each report page adds up its rows. With the change it keeps the sum for five minutes, under the report's id.
+
+## What I found
+
+- **An edit does not clear the cache.** Save a row, reload, and the total is the old one for up to five minutes.
+- **The key leaves out the account.** Two accounts with a report of the same id would share a total.
+- A name is spelled two ways.
+""")
+(config.card_dir(theirs) / "comments.json").write_text(json.dumps({"verdict": "changes", "because": "The first one shows people a wrong number.", "comments": [
+    {"id": "F1", "severity": "high", "file": "src/report/totals.ts", "line": 41,
+     "text": "An edit does not clear this entry, so a saved row shows the old total for up to five minutes. Could `saveRow` drop the key?"},
+    {"id": "F2", "severity": "medium", "file": "src/report/totals.ts", "line": 18,
+     "text": "The key is only the report's id. Two accounts can have the same one, so I would add the account to it."},
+    {"id": "F3", "severity": "low", "file": "src/report/format.ts", "line": 7, "text": "Small: `totalCents` here, `total_cents` above."}]}))
 card("personal", "tidewater", "Offline queue for sync", "plan_ready")
 card("personal", "tidewater", "Dark map tiles at night")
 card("personal", None, "Renew the passport")
@@ -130,5 +161,6 @@ asked = [{"id": 3, "by": "Mira", "text": "Why not use the date library helper he
           "path": "src/invoice/format.ts", "line": 41, "updated": "x"}]
 (config.DATA / "filehost.json").write_text(json.dumps({
     "1": {**pull, "reviews": [{"by": "Mira", "state": "changes_requested", "at": "x"}], "comments": asked},
-    "2": {**pull, "ci": {"state": "failed", "name": "lint", "url": ""}}, "3": {**pull, "draft": True}}))
+    "2": {**pull, "ci": {"state": "failed", "name": "lint", "url": ""}}, "3": {**pull, "draft": True}, "4": pull, "5": {**pull, "draft": True}, "6": {**pull, "draft": True},
+    "7": pull, "8": {**pull, "state": "merged"}}))
 print(f"export SHIPYARD_DATA={where / 'data'} SHIPYARD_CONFIG={where / 'config.toml'}\n{ROOT / 'shipyard'} dashboard --port 8901")

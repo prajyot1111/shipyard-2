@@ -51,7 +51,7 @@ export function read(text) {
 
 /** A design note from its own file, as the "How it works" section of a result that has none. Its words stay as they are. */
 export function withNote(doc, text) {
-  const after = /^(how to test it|tests|review|after this ships|not verified|what i did not check|risk|pull request)$/i;
+  const after = /^(how to test it|tests|review|after this ships|not verified|what i did not check|risk|pull request(:.*)?)$/i;
   const at = doc.body.findIndex((b) => b.t.type === 'heading' && b.t.depth === 2 && after.test(b.t.text));
   const note = marked.lexer(text).filter((t) => t.type !== 'space').map((t) => {
     const kind = t.type === 'code' ? (t.lang || '').trim().split(/\s+/)[0] : '';
@@ -98,11 +98,11 @@ export function draw(doc, { card, what, lines = {}, ticked = [] }) {
     if (t.type === 'heading' && t.depth === 2) {
       into = out;
       later = what === 'result' && LATER.test(t.text);
-      const folded = /^pull request$/i.test(t.text);
+      const folded = t.text.match(/^pull request(?:: *(.+))?$/i);
       const el = document.createElement(folded ? 'details' : 'h2');
       if (folded) {
         el.className = 'fold2';
-        el.innerHTML = '<summary>The text on the pull request</summary>';
+        el.innerHTML = `<summary>The text on the pull request${folded[1] ? ` in ${esc(folded[1])}` : ''}</summary>`;
         out.append(el); into = el;
         el.open = still();
         return;

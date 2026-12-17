@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from core import backup, checks, cleanup, config, doorway, flow, later, liaison, moves, parts, permissions, publish, service, session, store, watch, work  # noqa: E402
+from core import backup, checks, cleanup, config, doorway, flow, later, liaison, moves, parts, permissions, publish, service, session, store, update, watch, work  # noqa: E402
 from core.config import Refused  # noqa: E402
 
 
@@ -39,14 +39,20 @@ def actor():
     return "session" if os.environ.get("SHIPYARD_CARD") else os.environ.get("SHIPYARD_ACTOR", "duet")
 
 
+def repos_of(text) -> list[tuple]:
+    """`app`, `app:release`, or several with commas: (repo, base) pairs. A base left out is empty."""
+    return [(key.strip(), base.strip() or None) for key, _, base in (part.partition(":") for part in text.split(",")) if key.strip()]
+
+
 def file_card(a):
     ask = sys.stdin.read() if a.ask == "-" else a.ask
     options = {k: value(v) for k, v in pairs(a.option).items()}
     if a.attended:
         options["autonomy"] = "attended"
-    card = store.create(a.space, a.title, ask, a.repo, options, a.model, a.base, a.old_id, actor())
+    (repo, base), *others = [r for text in a.repo or [] for r in repos_of(text)] or [(None, None)]
+    card = store.create(a.space, a.title, ask, repo, options, a.model, a.base or base, a.old_id, actor(), others)
     work.write_brief(card["id"])
-    print(f"Filed {card['id']} in {card['repo'] or 'no repo'}, {card['model']}, {card['options']['autonomy']}.")
+    print(f"Filed {card['id']} in {store.names(card) or 'no repo'}, {card['model']}, {card['options']['autonomy']}.")
 
 
 def set_fields(a):
@@ -62,7 +68,21 @@ def set_fields(a):
         else:
             raise Refused(f"There is no field {key}.")
     if "repo" in fields:
-        fields.setdefault("base", config.repo(card["space"], fields["repo"]).get("base", "main"))
+        (fields["repo"], base), *others = repos_of(fields["repo"]) or [(None, None)]
+        if not fields["repo"]:
+            raise Refused("Name a repo: repo=<key>, or repo=<key>,<key>:<base>")
+        fields.setdefault("base", base or config.repo(card["space"], fields["repo"]).get("base", "main"))
+        fields["more"] = store.further(card["space"], fields["repo"], others, options["kind"])
+        made = {one["repo"]: one for one in store.each(card) if one["worktree"]}  # by a start that failed halfway
+        want = {fields["repo"]: fields, **{m["repo"]: m for m in fields["more"]}}
+        if lost := [k for k, one in made.items() if k not in want or want[k]["base"] != one["base"]]:
+            raise Refused(f"{a.id} has a worktree in {' and '.join(lost)} already. Keep {'it' if len(lost) == 1 else 'them'} with the same base, or close the card and file it again.")
+        for key, place in want.items() if made else []:
+            place |= {k: made[key][k] if key in made else None for k in ("branch", "worktree")}
+    elif fields.get("base", card["base"]) != card["base"] and card["worktree"]:
+        raise Refused(f"{a.id} has a worktree from {card['base']} already. Close it and file it again for another base.")
+    elif options["kind"] == "review" and card["more"]:
+        raise Refused("A review card is for one pull request, so it has one repo.")
     store.check_options(options)
     store.update(a.id, options=options, **fields)
     store.note(a.id, actor(), "set", " ".join(a.fields))
@@ -75,11 +95,15 @@ def show(a):
           f"{', session running' if session.running(a.id) else ''}")
     if card["needs"]:
         print(f"Needs you: {card['needs']}")
-    for key in ("repo", "base", "branch", "worktree", "story", "old_id", "session", "app"):
+    for one in store.each(card):
+        for key in ("repo", "base", "branch", "worktree"):
+            if one[key]:
+                print(f"  {key}: {one[key]}")
+        if one["pr"].get("url"):
+            print(f"  pull request: {one['pr']['url']}{', merged' if one['pr'].get('merged') else ''}")
+    for key in ("story", "old_id", "session", "app"):
         if card[key]:
             print(f"  {key}: {card[key]}")
-    if card["pr"].get("url"):
-        print(f"  pull request: {card['pr']['url']}")
     print(f"  folder: {config.card_dir(a.id)}")
     for e in store.events(a.id)[-a.events:]:
         print(f"  {e['at'][5:16]}  {e['actor']:<9} {e['kind']:<14} {(e['text'] or '').splitlines()[0][:100] if e['text'] else ''}")
@@ -90,13 +114,13 @@ def list_cards(a):
         after = later.look(c) if c["state"] == "done" and store.type_of(c) != "ops" else None
         if after and after["ask"]:
             asks = ", ".join(f'"{s["title"]}"' for s in after["steps"] if not s["done"])
-            print(f"{c['id']:<6}{'Done':<10}{(c['repo'] or '-'):<14}{c['title'][:60]}  <- ask: follow up on {asks}?")
+            print(f"{c['id']:<6}{'Done':<10}{(store.names(c) or '-'):<14} {c['title'][:60]}  <- ask: follow up on {asks}?")
             continue
         if c["state"] == "done" and not a.all:
             continue
         waiting = "  <- " + c["needs"][:90] if c["needs"] else (
             "  <- waits for approval" if c["state"] in ("plan_ready", "result_ready") else "")
-        print(f"{c['id']:<6}{store.STATES[c['state']]:<10}{(c['repo'] or '-'):<14}{c['title'][:60]}{waiting}")
+        print(f"{c['id']:<6}{store.STATES[c['state']]:<10}{(store.names(c) or '-'):<14} {c['title'][:60]}{waiting}")
 
 
 def approve(a):
@@ -117,13 +141,9 @@ def submit(a):
 
 
 def run_test(a):
-    card = store.get(a.id)
-    command = a.command or config.repo(card["space"], card["repo"]).get("test")
-    if not command:
-        raise Refused("This repo has no test command set. Add one: test <id> --command \"...\"")
-    record = checks.run_tests(a.id, command, a.accept_failures)
-    print(f"exit {record['exit']}\n" + "\n".join(record["tail"])
-          + f"\nFull output: {config.card_dir(a.id) / 'evidence' / 'tests.log'}")
+    record = checks.test_all(a.id, a.command, a.accept_failures, a.repo)
+    print(f"exit {record['exit']}\n" + "\n".join(record["tail"]) + "\nFull output: "
+          + ", ".join(str(config.card_dir(a.id) / "evidence" / name) for name in record.get("logs") or [record["log"]]))
     return record["exit"] and not a.accept_failures
 
 
@@ -154,6 +174,23 @@ def retry(a):
     session.stop(card)
     store.update(a.id, session=None, app=None)
     session.wake(a.id, a.text or "Carry on from where the card stands.", actor())
+
+
+def drop(a):
+    """Carry on without one of the card's repos: its pull request was declined, or it has none."""
+    card = store.get(a.id)
+    one = next((one for one in store.each(card) if one["repo"] == a.repo), None)
+    if not card["more"] or not one:
+        raise Refused(f"{a.id} has no repo {a.repo} to go on without. It has {store.names(card)}.")
+    if not [other for other in store.each(card) if other["repo"] != a.repo and not other["pr"].get("dropped")]:
+        raise Refused(f"{a.repo} is the last one. The person closes the card.")
+    if one["pr"].get("number") and (state := work.host(one).look(one["pr"]["number"])["state"]) != "declined":
+        raise Refused(f"Pull request #{one['pr']['number']} in {a.repo} is {state}. The person declines it on the code host first.")
+    store.put(one, pr={"dropped": True})
+    store.note(a.id, actor(), "dropped", f"goes on without {a.repo}")
+    if (card["needs"] or "").startswith(watch.DECLINED):
+        store.update(a.id, needs=None)
+    print(f"{a.id} goes on without {a.repo}. Its branch and worktree stay for now.")
 
 
 def close(a):
@@ -322,7 +359,18 @@ def doctor(a):
                 row(f"{name}/{key}: its branches, moves and names", not wrong, "; ".join(wrong))
             except (Refused, OSError, subprocess.SubprocessError) as error:
                 row(f"{name}/{key}", False, str(error))
+    for line in update.words(update.look()):
+        print(f"note {line}")
     return bad
+
+
+def bring_up_to_date(a):
+    """The public version, with this person's settings and cards left as they are."""
+    if a.check:
+        seen = update.look()
+        print("\n".join([*update.words(seen), *(f"  new: {n}" for n in seen.get("new", []))]))
+    else:
+        print("\n".join(update.undo() if a.undo else update.run()))
 
 
 def main():
@@ -340,7 +388,8 @@ def main():
     s.add_argument("--space", required=True)
     s.add_argument("--title", required=True)
     s.add_argument("--ask", required=True, help="the request in the asker's own words, or - for stdin")
-    for flag in ("--repo", "--model", "--base"):
+    s.add_argument("--repo", action="append", metavar="REPO[:BASE]", help="the repo to change; give it again for each further one")
+    for flag in ("--model", "--base"):
         s.add_argument(flag)
     s.add_argument("--attended", action="store_true", help="wait for approval of the plan")
     s.add_argument("--option", action="append", metavar="KEY=VALUE")
@@ -379,9 +428,11 @@ def main():
     s.add_argument("--elsewhere")
     s = add("test", run_test, "session: run the full tests as evidence")
     s.add_argument("--command")
+    s.add_argument("--repo", help="only this one of the card's repos")
     s.add_argument("--accept-failures", metavar="WHY")
     s = add("review", lambda a: print(checks.prepare_review(a.id, a.fixes)), "session: make a review round")
     s.add_argument("--fixes", action="store_true")
+    add("drop", drop, "go on without one of the card's repos, once its pull request is declined").add_argument("repo")
     add("ask", ask, "session: stop for a decision").add_argument("text")
     s = add("answer", lambda a: parts.answer(a.id, a.number, a.text, "session"), "session: answer a question on a part")
     s.add_argument("number", type=int)
@@ -417,6 +468,9 @@ def main():
     add("permissions", give, "what only the person can give: sign-ins, trust, tokens. Run it in your own terminal", card=False).add_argument(
         "--list", action="store_true", help="only say what is missing")
     add("doctor", doctor, "check this computer is ready", card=False)
+    s = add("update", bring_up_to_date, "bring in the newest public version. Settings and cards stay as they are", card=False)
+    s.add_argument("--check", action="store_true", help="only say what is new, and what was changed here")
+    s.add_argument("--undo", action="store_true", help="go back to the version before the last update")
     add("_run", lambda a: session.run(a.id), argparse.SUPPRESS)
     a = p.parse_args()
     # A new terminal may not know where Claude Code was installed. The services look in these places too.

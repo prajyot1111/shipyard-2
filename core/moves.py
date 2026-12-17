@@ -28,6 +28,18 @@ STATES = ("building", "result_ready", "shipping")
 
 
 def offered(card) -> dict:
+    """Every move the card can make now. With several repos a move belongs to one of them: its key is <repo>/<move>."""
+    if not card["more"]:
+        return _offered(card)
+    return {f"{one['repo']}/{k}": {**m, "label": f"{m['label']} ({one['repo']})"} for one in store.each(card) for k, m in _offered(one).items()}
+
+
+def _in(card, key) -> dict:
+    """The card in the repo this move is about."""
+    return next((one for one in store.each(card) if card["more"] and one["repo"] == key.partition("/")[0]), card)
+
+
+def _offered(card) -> dict:
     if card["state"] not in STATES or not card["repo"] or not card["worktree"]:
         return {}
     moves = config.repo(card["space"], card["repo"]).get("moves", {})
@@ -42,7 +54,7 @@ def _move(card, key) -> dict:
 
 
 def _tree(card, key):
-    return config.card_dir(card["id"]) / f"move-{key}"
+    return config.card_dir(card["id"]) / f"move-{key.replace('/', '-')}"
 
 
 def _clear(card, key):
@@ -64,7 +76,8 @@ def _commits(card, ref) -> list[str]:
 def start(card_id, key) -> str:
     """The person's side. Returns what happened, in words."""
     card = store.get(card_id)
-    move, ref = _move(card, key), checks.head(card)
+    move, card = _move(card, key), _in(card, key)
+    ref = checks.head(card)
     git(card["worktree"], "fetch", "--quiet", "origin", card["base"], move["to"])
     if not _commits(card, ref):
         raise Refused(f"{card_id} has no commits to send.")
@@ -102,7 +115,8 @@ def _build(card, move, tree, ref) -> bool:
 def send(card_id, key) -> str:
     """Push what was put together, if the approval stands and it is only what was approved."""
     card = store.get(card_id)
-    move, tree = _move(card, key), _tree(card, key)
+    move, card = _move(card, key), _in(card, key)
+    tree = _tree(card, key)
     events = store.events(card_id, "approved", "moved")
     given = next((e for e in reversed(events) if e["data"].get("what") == f"move {key}"), None)
     if not given or given["kind"] == "moved" or (

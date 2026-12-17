@@ -34,21 +34,21 @@ KINDS = ("bug", "feature", "chore", "research", "review")
 NO_CODE = ("research", "review")  # these end with findings, never with a pull request
 OPS = "ops"  # a small run already done, kept as a record. Only log_run makes one
 PERSONAL = "personal"  # the space whose cards are the person's own tasks
-JSON_FIELDS = ("options", "pr")
+JSON_FIELDS = ("options", "pr", "more")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cards (
   n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, space TEXT NOT NULL, repo TEXT,
   title TEXT NOT NULL, ask TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'inbox', needs TEXT,
   options TEXT NOT NULL DEFAULT '{}', model TEXT, base TEXT, branch TEXT, worktree TEXT,
   story TEXT, session TEXT, pr TEXT NOT NULL DEFAULT '{}', old_id TEXT, app TEXT,
-  created TEXT NOT NULL, updated TEXT NOT NULL);
+  created TEXT NOT NULL, updated TEXT NOT NULL, more TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY, card TEXT NOT NULL, at TEXT NOT NULL, actor TEXT NOT NULL,
   kind TEXT NOT NULL, text TEXT, data TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS events_card ON events(card, id);
 """
 FIELDS = {"title", "ask", "repo", "needs", "options", "model", "base", "branch", "worktree",
-          "story", "session", "pr", "app"}
+          "story", "session", "pr", "app", "more"}
 
 
 def now() -> str:
@@ -63,8 +63,11 @@ def db():
     try:
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA)
-        if "app" not in [r["name"] for r in con.execute("PRAGMA table_info(cards)")]:
-            con.execute("ALTER TABLE cards ADD COLUMN app TEXT")  # the session's link in the Claude app
+        there = [r["name"] for r in con.execute("PRAGMA table_info(cards)")]
+        for name, kind in (("app", "TEXT"),  # the session's link in the Claude app
+                           ("more", "TEXT NOT NULL DEFAULT '[]'")):  # its repos after the first, see `each`
+            if name not in there:
+                con.execute(f"ALTER TABLE cards ADD COLUMN {name} {kind}")
         con.execute("BEGIN IMMEDIATE")
         yield con
         con.execute("COMMIT")
@@ -116,20 +119,67 @@ def check_options(options):
         raise Refused(f"kind is one of {', '.join(KINDS)}.")
 
 
+def further(space, repo, others, kind) -> list[dict]:
+    """The card's repos after its first, from (repo, base) pairs. An empty base is that repo's usual one."""
+    out = [{"repo": key, "base": base or usual, "branch": None, "worktree": None, "pr": {}}
+           for key, base, usual in ((key, base, config.repo(space, key).get("base", "main")) for key, base in others)]
+    names = [repo, *(m["repo"] for m in out)]
+    if out and not repo:
+        raise Refused("Name the first repo too.")
+    if len(set(names)) < len(names):
+        raise Refused("The same repo is named twice.")
+    if out and kind == "review":
+        raise Refused("A review card is for one pull request, so it has one repo. File one card for each.")
+    return out
+
+
+def each(card) -> list[dict]:
+    """The card once for each of its repos, with that repo's own base, branch, worktree and pull request in the usual
+    fields. What works on one repo takes one of these. Write to it with `put`."""
+    card = card.get("whole", card)  # given one of these, it is still all of them
+    return [card, *({**card, **m, "at": n, "whole": card} for n, m in enumerate(card["more"], 1))]
+
+
+def put(one, **fields) -> dict:
+    """Change one of `each`: its base, branch, worktree, or what is known of its pull request (`pr`, added to what is there)."""
+    with db() as con:
+        card, at = _get(con, one["id"]), one.get("at", 0)
+        place = card["more"][at - 1] if at else card
+        if "pr" in fields:
+            fields["pr"] = {**place["pr"], **fields["pr"]}
+        if at:
+            place.update(fields)
+            fields = {"more": card["more"]}
+        con.execute(f"UPDATE cards SET {', '.join(f'{k}=?' for k in fields)}, updated=? WHERE id=?",
+                    (*(json.dumps(v) if k in JSON_FIELDS else v for k, v in fields.items()), now(), one["id"]))
+        return each(_get(con, one["id"]))[at]
+
+
+def over(one) -> bool:
+    """Whether nothing more goes out in this repo: its pull request merged, or the card goes on without it."""
+    return bool(one["pr"].get("merged") or one["pr"].get("dropped"))
+
+
+def names(card) -> str:
+    return " + ".join(c["repo"] for c in each(card) if c["repo"])
+
+
 def create(space, title, ask, repo=None, options=None, model=None, base=None, old_id=None,
-           actor="duet") -> dict:
-    """File a card in the inbox, with the template's defaults filled in."""
+           actor="duet", others=()) -> dict:
+    """File a card in the inbox, with the template's defaults filled in. `others` are its repos after the
+    first, as (repo, base) pairs."""
     spec = config.space(space)
     if repo:
         base = base or config.repo(space, repo).get("base", "main")
     merged = {**config.defaults(), **spec.get("defaults", {}), **(options or {})}
     check_options(merged)
+    more = further(space, repo, others, merged["kind"])
     with db() as con:
         cur = con.execute(
-            "INSERT INTO cards(space,repo,title,ask,options,model,base,old_id,created,updated) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO cards(space,repo,title,ask,options,model,base,old_id,created,updated,more) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (space, repo, title, ask, json.dumps(merged), model or spec.get("model", "opus"), base,
-             old_id, now(), now()))
+             old_id, now(), now(), json.dumps(more)))
         card_id = f"s-{cur.lastrowid}"
         con.execute("UPDATE cards SET id=? WHERE n=?", (card_id, cur.lastrowid))
         _event(con, card_id, actor, "filed", title)

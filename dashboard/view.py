@@ -6,7 +6,7 @@ import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-from core import backup, checks, config, flow, later, moves, parts, session, store, work
+from core import backup, checks, config, flow, later, moves, parts, remarks, session, store, work
 from core.config import Refused
 
 QUIET_DAYS = 14
@@ -40,8 +40,10 @@ def brief(card) -> dict:
     """A card as a tile needs it."""
     running = session.running(card["id"])
     out = {k: card[k] for k in ("id", "space", "repo", "title", "state", "created", "updated", "story", "old_id")}
+    out |= {"repos": [one["repo"] for one in store.each(card) if one["repo"]], "reviews": str(card["options"].get("review_pr") or ""),
+            "reviewed": bool(card["options"].get("review_pr") and card["state"] == "done" and store.events(card["id"], "posted"))}
     out |= {"column": store.STATES[card["state"]], "type": store.type_of(card), "running": running, "waits": waits(card),
-            "attended": card["options"]["autonomy"] == "attended", "pr": card["pr"].get("number"),
+            "attended": card["options"]["autonomy"] == "attended", "pr": next((one["pr"]["number"] for one in store.each(card) if one["pr"].get("number")), None),
             "word": "", "tone": ""}
     if out["waits"]:
         out |= {"word": out["waits"]["word"], "tone": "red" if out["waits"]["kind"] == "blocked" else "you"}
@@ -57,7 +59,7 @@ def brief(card) -> dict:
             out |= {"word": "follow up?", "tone": "you"}
         elif after["follow"] and after["left"]:
             out |= {"word": f"{after['left']} later step{'' if after['left'] == 1 else 's'} left"}
-    elif (card["pr"].get("now") or {}).get("ci") == "failed":
+    elif any((one["pr"].get("now") or {}).get("ci") == "failed" for one in store.each(card) if not store.over(one)):
         out |= {"word": "checks failed", "tone": "amb"}
     return out
 
@@ -92,7 +94,8 @@ def state() -> dict:
     cards, counts = [brief(c) for c in put["board"]], {k: len(put[k]) for k in ("ops", "archive")}
     spaces = [{"name": name, "repos": list(spec.get("repos", {})),
                "bases": {k: r.get("bases") or [r.get("base", "main")] for k, r in spec.get("repos", {}).items()},
-               "base": {k: r.get("base", "main") for k, r in spec.get("repos", {}).items()}, "tracker": flow.tracker(name),
+               "base": {k: r.get("base", "main") for k, r in spec.get("repos", {}).items()},
+               "together": {k: r.get("together", []) for k, r in spec.get("repos", {}).items()}, "tracker": flow.tracker(name),
                "options": {**config.defaults(), **spec.get("defaults", {})}, "model": spec.get("model", "opus")}
               for name, spec in config.load().get("spaces", {}).items()]
     return {"spaces": spaces, "cards": cards, "counts": counts, "done_days": config.load().get("done_days", 3), "loop": loop_on(), "backup": backup.trouble(), "working": sum(c["running"] for c in cards)}
@@ -161,14 +164,15 @@ def card(card_id) -> dict:
     docs = {what: document(card_id, what) for what in ("plan", "result")}
     out |= {"ask": row["ask"], "base": row["base"], "branch": row["branch"], "worktree": row["worktree"],
             "model": row["model"], "options": row["options"], "session": row["session"], "app": row["app"],
-            "moves": [{"key": k, "label": m["label"], "does": flow.move(card_id, config.repo(row["space"], row["repo"]), m)}
+            "moves": [{"key": k, "label": m["label"], "does": flow.move(card_id, config.repo(row["space"], k.partition("/")[0] if row["more"] else row["repo"]), m)}
                       for k, m in moves.offered(row).items()], "pull": row["pr"],
+            "places": [{k: one[k] for k in ("repo", "base", "branch", "worktree")} | {"pull": one["pr"]} for one in store.each(row) if one["repo"]],
             "does": {"plan": flow.approve_plan(row), "result": flow.approve_result(row), "shipping": flow.shipping(row)},
             "approvals": approvals, "sent_back": back, "live": live(card_id), "folder": str(config.card_dir(card_id)),
             "plan": docs["plan"], "result": docs["result"], "evidence": evidence(card_id),
             "parts": {what: {"notes": parts.notes(card_id, what, events), "questions": parts.questions(card_id, what, events)}
                       for what in parts.READY},
-            "later": later.look(row),
+            "later": later.look(row), "remarks": _remarks(row, events),
             "replies": _json(config.card_dir(card_id) / "replies.json", []),
             "notes": [{"at": e["at"], "by": e["actor"], "text": e["text"]} for e in events if e["kind"] == "note"],
             "events": [{"at": e["at"], "by": e["actor"], "kind": e["kind"], "text": (e["text"] or "")[:240],
@@ -181,9 +185,9 @@ def files(card_id) -> dict:
     """The change as a diff: from the worktree, or from the last review when that is gone."""
     row = store.get(card_id)
     try:
-        if not row["worktree"]:
+        if not all(one["worktree"] for one in store.each(row)) or any(one["pr"].get("merged") for one in store.each(row)):
             raise Refused("no worktree")
-        diff = work.git(row["worktree"], "diff", f"{checks.base_ref(row)}...HEAD")
+        diff = checks._diff(row)
     except (Refused, OSError, subprocess.SubprocessError):
         saved = [p / "diff.patch" for p in checks._rounds(card_id)
                  if _json(p / "round.json", {}).get("kind") == "full" and (p / "diff.patch").exists()]
@@ -201,14 +205,25 @@ def files(card_id) -> dict:
 
 
 def pull(card_id) -> dict:
-    """The pull request as it is now. Reads the code host."""
+    """Each of its pull requests as it is now. Reads the code host."""
     row = store.get(card_id)
-    if not row["pr"].get("number"):
-        return {"none": True}
-    look = work.host(row).look(row["pr"]["number"])
     folder = config.card_dir(card_id)
     sent = [r for p in sorted(folder.glob("replies-sent-*.json")) for r in _json(p, [])]
-    return {**look, "number": row["pr"]["number"], "url": row["pr"].get("url"), "sent": sent}
+    return {"pulls": [{**work.host(one).look(one["pr"]["number"]), "number": one["pr"]["number"], "url": one["pr"].get("url"), "repo": one["repo"],
+                       "sent": [r for r in sent if r.get("repo") in (None, one["repo"])]} for one in store.each(row) if one["pr"].get("number")]}
+
+
+def _remarks(row, events):
+    """The comments a review offers, once they are handed over. A file that cannot be read hides nothing else on the card."""
+    try:
+        return remarks.look(row, events) if row["state"] in ("result_ready", "done") else None
+    except Refused:
+        return None
+
+
+def target(card_id) -> dict:
+    """The pull request a review is for, as it is this minute. Reads the code host."""
+    return remarks.target(store.get(card_id))
 
 
 def reviews() -> dict:

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Every push from this folder is public, so nothing leaves before tools/outgoing.py has read it. To turn it on:
+#   cp tools/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+exec python3 "$(git rev-parse --path-format=absolute --git-common-dir)/../tools/outgoing.py" --push
