@@ -1,6 +1,7 @@
 """Settings and paths. Everything Shipyard writes lives under DATA."""
 
 import os
+import pickle
 import tomllib
 from pathlib import Path
 
@@ -10,6 +11,9 @@ RULES = ROOT / "RULES.md"  # how the person wants things done, in their words. N
 CONFIG = Path(os.environ.get("SHIPYARD_CONFIG") or ROOT / "config.toml")
 
 
+_read = {"key": None, "got": b""}
+
+
 class Refused(Exception):
     """Something Shipyard will not do, said in words a person can act on."""
 
@@ -17,7 +21,11 @@ class Refused(Exception):
 def load() -> dict:
     if not CONFIG.exists():
         raise Refused(f"No settings at {CONFIG}. Copy config.example.toml there and edit it.")
-    return tomllib.loads(CONFIG.read_text())
+    now = CONFIG.stat()
+    key = (str(CONFIG), now.st_mtime_ns, now.st_size, now.st_ino)
+    if _read["key"] != key:  # one page of the Dashboard asks for the settings dozens of times
+        _read.update(key=key, got=pickle.dumps(tomllib.loads(CONFIG.read_text())))
+    return pickle.loads(_read["got"])  # a new one each time, so nobody changes another's
 
 
 def person(start=False) -> str:

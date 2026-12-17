@@ -22,6 +22,7 @@ h1,h2,h3,p,dl,dd,figure,fieldset,ol{margin:0;padding:0}fieldset{border:0;min-wid
 .lbl{font:600 10px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--t3)}
 .t2{color:var(--t2)}.t3{color:var(--t3)}.ac{color:var(--act)}.you{color:var(--yot)}.red{color:var(--red)}.amb{color:var(--amb)}.grn{color:var(--grn)}
 .empty{padding:40px 20px;color:var(--t2);text-align:center}.say{padding:8px 16px 0;color:var(--t2);font-size:12px}.say.red{color:var(--red)}
+@keyframes wait{50%{opacity:.4}}.peek i{display:block;height:12px;border-radius:6px;background:var(--s3);margin:12px 0;animation:wait 1.2s ease-in-out .15s infinite}.peek i:nth-child(1){width:70%}.peek i:nth-child(3){width:45%}
 @keyframes pop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 

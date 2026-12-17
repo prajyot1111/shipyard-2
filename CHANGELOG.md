@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-18: A card's panel opens the moment you click, with what the board knows, and fills in as the rest arrives. It no longer waits for the whole board to be read again.
 - 2026-12-18: A new New card form: your words first, repos as chips you pick as many of as you need, each with its own base branch, and a line that says what will happen.
 - 2026-12-17: Scrollbars match the theme.
 - 2026-12-17: `shipyard update` brings the newest version, tested first, with your settings and cards left alone. `shipyard doctor` says how far this copy is behind, and which shared files were changed on it.

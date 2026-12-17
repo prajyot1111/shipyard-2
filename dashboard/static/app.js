@@ -48,14 +48,30 @@ function here() {
   if (p[0] === 'reviews') return { screen: 'reviews' };
   return { screen: 'cards' };
 }
-function go(path) { history.pushState(null, '', path); ui.menu = null; scrollTo(0, 0); refresh(); }
+function go(path) { history.pushState(null, '', path); ui.menu = null; scrollTo(0, 0); open(); }
+
+const seen = {}; // each card as it was last read, to show at once while it is read again
+/** Show where we are with what is known already, then read it fresh. A press never waits for the server to be seen. */
+function open() {
+  const id = here().id;
+  if (state) {
+    const brief = id && [...state.cards, ...(lists.archive || [])].find((c) => c.id === id);
+    card = !id ? null : seen[id] || (brief ? { ...brief, peek: true } : null);
+    paint();
+  }
+  return refresh();
+}
+const readCard = (id) => get(`/api/card/${id}`).then((c) => (seen[id] = c), (e) => ({ missing: e.message, id }));
 
 async function refresh() {
   try {
-    state = await get('/api/state');
+    const asked = here().id, [now, early] = await Promise.all([get('/api/state'), asked ? readCard(asked) : null]);
+    state = now;
     const at = here();
     if (at.screen === 'attention') { const list = waiting(); if (!list.some((c) => c.id === ui.at)) ui.at = list[0]?.id || null; at.id = ui.at; }
-    card = at.id ? await get(`/api/card/${at.id}`).catch((e) => ({ missing: e.message, id: at.id })) : null;
+    const got = !at.id ? null : at.id === asked ? early : await readCard(at.id);
+    if (at.id !== here().id && (at.id || here().id)) return; // somewhere else by now, and that press reads its own
+    card = got;
     if (at.screen in lists) await load(at.screen);
     else if (at.screen === 'cards' && ui.q.trim()) await load('archive'); // to say what the search finds there
     if (at.screen === 'reviews' && !reviews) { paint(); reviews = await get('/api/reviews'); }
@@ -282,14 +298,25 @@ const stepHtml = (how, id) => how.split(/^(```copy[^\n]*\n[\s\S]*?\n```)\s*$/m).
 
 const receipt = (c, what) => c.approvals.filter((a) => !what || a.what === what).map((a) => `${name(a.by)} approved the ${a.what === 'ship' ? 'replies and commits' : esc(a.what)} on ${when(a.at)}${a.how ? `, with ${esc(a.how)}` : ''}${a.said ? `: "${esc(a.said)}"` : ''}`);
 
+/** The panel before its card is read: what the board knows, and the place of the rest. */
+function peek(c, back) {
+  const tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2';
+  return `<aside class="pane" aria-label="Card ${c.id}" aria-busy="true"><div class="phead">
+      <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
+      <div class="mono t3 small">${[c.id, c.story, c.column].filter(Boolean).map(esc).join(' · ')}</div>
+      <div class="line ${tone}">${esc(c.waits?.line || c.word || c.column)}</div></div>
+    <div class="sec peek"><i></i><i></i><i></i></div></aside>`;
+}
+
 function pane(c, back) {
   if (!c || c.missing) return `<aside class="pane"><p class="empty">${esc(c?.missing || 'Loading')}</p></aside>`;
+  if (c.peek) return peek(c, back);
   const a = actions(c), tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2', got = receipt(c);
   const doc = (what) => c[what] && `<div class="sec"><div class="lbl">${what}</div><a class="doclink" href="/card/${c.id}/${what}" data-link>${esc(c[what].title)}</a></div>`;
   const several = c.places.length > 1, at = several ? c.places.flatMap((p) => [['Repo', p.repo], ['Base', p.base], ['Branch', p.branch], ['Worktree', p.worktree]]) : [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch]];
   const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
   const t = c.evidence.tests;
-  return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane"><div class="phead">
+  return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane-${c.id}"><div class="phead">
       <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
       <div class="mono t3 small">${[c.id, c.story, c.column].filter(Boolean).map(esc).join(' · ')}</div>
       <div class="line ${tone}">${esc(status(c))}</div>
@@ -344,7 +371,7 @@ function reviewScreen() {
 // ---------- full pages ----------
 
 function page(body, at) {
-  if (!card || card.missing) { body._page = null; return put(body, `<p class="empty">${esc(card?.missing || 'Loading')}</p>`); }
+  if (!card || card.missing || card.peek) { body._page = null; return put(body, `<p class="empty">${esc(card?.missing || 'Loading')}</p>`); }
   const c = card, what = at.tab, got = extra[c.id]?.[what === 'files' ? 'files' : 'pull'];
   const open = (what === 'plan' && c.state === 'plan_ready') || (what === 'result' && c.state === 'result_ready');
   // Redrawn only when the document, the card's state or the theme changes, so a half-read page never jumps.
@@ -536,7 +563,7 @@ const DO = {
   go: (to) => go(to),
   card: (to) => go(here().id === to && here().screen === 'cards' ? '/' : `/card/${to}`),
   open: (to) => { if (/^https:\/\//.test(to)) window.open(to, '_blank', 'noopener'); },
-  at: (to) => { ui.at = to; ui.menu = null; refresh(); },
+  at: (to) => { ui.at = to; ui.menu = null; open(); },
   review: (to) => { ui.rsel = ui.rsel === to ? null : to; paint(); },
   type: (to) => { ui.types = ui.types.includes(to) ? ui.types.filter((t) => t !== to) : [...ui.types, to]; keep.set('types', ui.types); paint(); },
   theme: () => { const root = document.documentElement, light = !root.classList.contains('light'); root.classList.toggle('light', light); root.classList.toggle('dark', !light); localStorage.setItem('theme', light ? 'light' : 'dark'); paint(); },
@@ -629,7 +656,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || $('#ask').open) return;
   if (ui.menu) { ui.menu = null; paint(); } else if (here().id && ['cards', 'archive'].includes(here().screen)) go(here().screen === 'cards' ? '/' : '/archive');
 });
-addEventListener('popstate', () => { ui.menu = null; refresh(); });
+addEventListener('popstate', () => { ui.menu = null; open(); });
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
