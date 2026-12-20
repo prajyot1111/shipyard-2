@@ -215,8 +215,11 @@ class SessionTest(unittest.TestCase):
 
     def test_a_merged_card_loses_its_session_worktree_and_branch(self):
         card = self.merged()
-        cleanup.once()
-        self.assertIsNone(self.rows[OLD]["pid"])
+        self.rows["running"] = {"id": "runs0001", "sessionId": "runs-elsewhere", "pid": 7, "state": "working", "name": "x"}
+        said = cleanup.once()
+        self.assertNotIn(OLD, self.rows, "off Claude Code's list once its worktree went")
+        self.assertIn("took its sessions off", said[0])
+        self.assertIn("running", self.rows)
         self.assertFalse(Path(card["worktree"]).exists())
         self.assertEqual(self.branches(), "")
         self.assertEqual(cleanup.once(), [], "nothing left to do")
@@ -235,11 +238,13 @@ class SessionTest(unittest.TestCase):
         store.move(card_id, "done", "person", "not needed")
         cleanup.once()
         self.assertTrue(tree.exists())
+        self.assertNotIn(cleanup.FORGOT, [e["text"] for e in store.events(card_id, "tidied")], "listed while its worktree is kept")
         with store.db() as con:
             con.execute("UPDATE events SET at=? WHERE kind='state'",
                         ((datetime.now(timezone.utc) - timedelta(days=8)).isoformat(),))
         cleanup.once()
         self.assertFalse(tree.exists())
+        self.assertIn(cleanup.FORGOT, [e["text"] for e in store.events(card_id, "tidied")])
         self.assertNotEqual(self.branches(), "")
 
     def test_the_liaison_is_replaced_once_a_day_and_never_while_in_use(self):

@@ -211,6 +211,26 @@ def stop(card) -> bool:
     raise Refused(f"{card['id']}'s session did not stop. Stop it in the Claude app, then: shipyard resume {card['id']}")
 
 
+def remove(card, sessions) -> list[str]:
+    """Take sessions that have ended off Claude Code's list (`claude rm`), so the app no longer shows them as offline.
+    Their conversations are kept: `claude --resume` finds them. One still running is left alone: `agents --json --all`
+    never gives a pid, so running ones are the plain list's rows that have one. Returns the short ids it removed."""
+    sessions = {s for s in sessions if s}
+    if not sessions:
+        return []
+    live = {r.get("sessionId") for r in json.loads(claude(card, "agents", "--json") or "[]") if r.get("pid")}
+    gone = []
+    for row in json.loads(claude(card, "agents", "--json", "--all") or "[]"):
+        if row.get("sessionId") in sessions - live and row.get("id") and row.get("state") != "working":
+            try:
+                claude(card, "rm", row["id"])
+                gone.append(row["id"])
+            except Refused as error:
+                if "No session matching" not in str(error):  # someone removed it first
+                    raise
+    return gone
+
+
 def _short(said) -> str:
     """The short id of the session that `claude --bg` says it started."""
     found = re.search(r"backgrounded\W+([0-9a-f]{8})\b", said)
