@@ -164,7 +164,7 @@ def card(card_id) -> dict:
     docs = {what: document(card_id, what) for what in ("plan", "result")}
     out |= {"ask": row["ask"], "base": row["base"], "branch": row["branch"], "worktree": row["worktree"],
             "model": row["model"], "options": row["options"], "session": row["session"], "app": row["app"],
-            "moves": [{"key": k, "label": m["label"], "does": flow.move(card_id, config.repo(row["space"], k.partition("/")[0] if row["more"] else row["repo"]), m)}
+            "moves": [{"key": k, "label": m["label"], "does": flow.move(card_id, config.repo(row["space"], m["repos"][0] if row["more"] else row["repo"]), m, m.get("repos"))}
                       for k, m in moves.offered(row).items()], "pull": row["pr"],
             "places": [{k: one[k] for k in ("repo", "base", "branch", "worktree")} | {"pull": one["pr"]} for one in store.each(row) if one["repo"]],
             "does": {"plan": flow.approve_plan(row), "result": flow.approve_result(row), "shipping": flow.shipping(row)},

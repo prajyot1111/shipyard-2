@@ -60,12 +60,17 @@ def shipping(card) -> str:
     return "Waiting on reviewers. It is done when the pull request merges"
 
 
-def move(card_id, repo, m) -> str:
+def move(card_id, repo, m, repos=None) -> str:
     if m["how"] == "merge":
-        return (f"Merges {card_id}'s commits into {m['to']} and pushes it, so you can try it live. Everyone who uses {m['to']} gets it. "
+        said = (f"Merges {card_id}'s commits into {m['to']} and pushes it, so you can try it live. Everyone who uses {m['to']} gets it. "
                 "Its pull request goes on as before.")
-    return (f"Copies {card_id}'s commits onto a branch from {m['to']} and opens a second pull request there, "
-            f"{'as a draft' if keeps_draft(repo) else 'ready for review'}. Its own pull request goes on as before.")
+    else:
+        said = (f"Copies {card_id}'s commits onto a branch from {m['to']} and opens a second pull request there, "
+                f"{'as a draft' if keeps_draft(repo) else 'ready for review'}. Its own pull request goes on as before.")
+    if repos and len(repos) > 1:
+        said += (f" In {' and '.join(repos)} together, and only when none of them conflicts. If one does, nothing is sent, and that "
+                 "repo's own button has its session resolve it.")
+    return said
 
 
 def sample(space, key) -> dict:

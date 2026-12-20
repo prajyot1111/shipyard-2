@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-20: A card in several repos shows Merge to dev (and any other move) only for the repos it changed, plus one button for all of them that sends nothing unless none conflicts.
 - 2026-12-20: A finished card's sessions come off Claude Code's list once its worktree is gone, so the app stops showing them as offline. Their conversations are kept.
 - 2026-12-20: One builder at a time. A builder claims before changing Shipyard and checks before going live, a second one is refused, and the liaison passes requests to the builder at work instead of starting another.
 - 2026-12-20: A liaison that has handed over is archived, so the Claude app lists only the one at work. Its conversation is kept.

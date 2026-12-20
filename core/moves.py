@@ -14,6 +14,10 @@ Only a person starts one, for exactly the commit the branch is at. It is
 put together in a folder of its own, so the card's worktree and pull request are not touched. When
 it conflicts, the card's session resolves it there, and `moved` sends it: only while that approval
 stands, and only when it holds the approved commits and nothing more.
+
+With several repos, a move is offered only for a repo the card changed. When two or more of them offer the same move,
+one more button makes it in all of them at once (`*/<move>`): it pushes only when none of them conflicts. If one does,
+nothing is sent, and that repo's own button lets the session resolve it.
 """
 
 import shutil
@@ -27,11 +31,27 @@ from .work import git
 STATES = ("building", "result_ready", "shipping")
 
 
+ALL = "*"
+
+
 def offered(card) -> dict:
-    """Every move the card can make now. With several repos a move belongs to one of them: its key is <repo>/<move>."""
+    """Every move the card can make now. With several repos a move belongs to one of them: its key is <repo>/<move>. Only repos
+    the card changed are offered, and a move that two or more offer is offered once more for all of them: */<move>."""
     if not card["more"]:
         return _offered(card)
-    return {f"{one['repo']}/{k}": {**m, "label": f"{m['label']} ({one['repo']})"} for one in store.each(card) for k, m in _offered(one).items()}
+    out, same = {}, {}
+    for one in store.each(card):
+        if not _offered(one) or not _commits(one, checks.head(one)):
+            continue
+        for k, m in _offered(one).items():
+            out[f"{one['repo']}/{k}"] = {**m, "label": f"{m['label']} ({one['repo']})", "repos": [one["repo"]]}
+            same.setdefault(k, []).append((one["repo"], m))
+    for k, there in same.items():
+        if len(there) > 1:
+            names = [repo for repo, _ in there]
+            out[f"{ALL}/{k}"] = {**there[0][1], "label": f"{there[0][1]['label']} ({'both' if len(names) == 2 else 'all ' + str(len(names))})",
+                                 "repos": names, "to": " and ".join(dict.fromkeys(m["to"] for _, m in there))}
+    return out
 
 
 def _in(card, key) -> dict:
@@ -75,6 +95,8 @@ def _commits(card, ref) -> list[str]:
 
 def start(card_id, key) -> str:
     """The person's side. Returns what happened, in words."""
+    if key.startswith(f"{ALL}/"):
+        return _all(card_id, key)
     card = store.get(card_id)
     move, card = _move(card, key), _in(card, key)
     ref = checks.head(card)
@@ -99,6 +121,40 @@ def start(card_id, key) -> str:
                           "you resolved it. Your own worktree, branch and pull request stay as they are: hand nothing over "
                           "again for this.", "person")
     return f"{move['label']}: it conflicts with {move['to']}. The session is resolving it."
+
+
+def _all(card_id, key) -> str:
+    """The same move in every repo that offers it, sent only when none of them conflicts."""
+    whole = store.get(card_id)
+    together, name = _move(whole, key), key.partition("/")[2]
+    keys = [f"{repo}/{name}" for repo in together["repos"]]
+    publish.by_person("start a move")
+    made, stuck = [], []
+    for each in keys:
+        move, card = _move(whole, each), _in(whole, each)
+        ref = checks.head(card)
+        git(card["worktree"], "fetch", "--quiet", "origin", card["base"], move["to"])
+        _clear(card, each)
+        tree = _tree(card, each)
+        git(card["worktree"], "worktree", "add", "--detach", str(tree), f"origin/{move['to']}")
+        made.append((each, card, ref))
+        if not _build(card, move, tree, ref):
+            stuck.append(card["repo"])
+    if stuck:
+        for each, card, _ in made:
+            _clear(card, each)
+        store.note(card_id, "shipyard", "move_conflict", f"{together['label']} sent nothing: {', '.join(stuck)} conflicts")
+        return (f"{together['label']}: nothing was sent, because {' and '.join(stuck)} conflicts with {together['to']}. "
+                f"Use the button for {'that repo' if len(stuck) == 1 else 'each repo'}: its session resolves it.")
+    for each, card, ref in made:
+        store.note(card_id, "person", "approved", "", what=f"move {each}", ref=ref, by=publish.approved_from.get())
+    said = []
+    for each, card, _ in made:
+        try:
+            said.append(send(card_id, each))
+        except Refused as error:  # the target moved on in the moment between: say what went and what did not
+            said.append(f"{card['repo']} was not sent: {error}")
+    return " ".join(said)
 
 
 def _build(card, move, tree, ref) -> bool:
