@@ -193,7 +193,9 @@ You do all of this. On Linux, the permissions step already let services run with
 - The **liaison** is one lasting session called "Shipyard liaison". From here on the main chat takes cards to it;
   "Shipyard setup" still does steps 8 to 10. Send it a first message, "What is waiting?", and see it answer.
 - The **builder** is a session started in this folder when they want Shipyard itself changed. Its first message: "You are
-  the Shipyard builder", then what they want. `CLAUDE.md` sends it to its skill. Start one when it is needed, not now.
+  the Shipyard builder", then what they want. `CLAUDE.md` sends it to its skill. Start one when it is needed, not now. There is
+  only ever one at work: it holds the claim that `./shipyard builder status` shows, and a second one is refused. Send a new
+  request to that one.
 
 **ASK** them to open the Dashboard, `http://127.0.0.1:8900` on that computer. To show them round without a real card, use
 "The made-up board" below.
@@ -220,7 +222,8 @@ Keep this in your own memory, with the path filled in:
 > Shipyard runs on my person's computer in <path>. `docs/WORKING.md` there says who does what, where each request goes, and
 > the limits: read it before acting on anything about Shipyard. To run something or see what waits, message the session
 > called "Shipyard liaison", with their own words quoted. A new one takes over every day: look it up by name each time, and
-> take the newest that is running. If none is, wait five minutes: it comes back by itself. To change Shipyard, start a session in the Shipyard folder as its builder. Only they approve
+> take the newest that is running. If none is, wait five minutes: it comes back by itself. To change Shipyard, send it to the builder
+> that `./shipyard builder status` names, or, when none is at work, start a session in the Shipyard folder as its builder. Never two. Only they approve
 > and ship, on the Dashboard. When something in Shipyard itself is wrong, offer to have the builder fix it, and then to send the
 > fix to everyone as a pull request (`CONTRIBUTING.md` there): it is public, so each one needs their yes. How they want things done is in `RULES.md`: when they tell me a lasting wish, I have it put
 > where "Fine-tuning" says. Shipyard's code is shared: a wish becomes a setting, or a pull request for everyone, never a private

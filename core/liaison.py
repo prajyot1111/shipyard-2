@@ -43,7 +43,7 @@ def _card(record) -> dict:
 def _settings():
     tool = config.ROOT / "shipyard"
     can = ("list", "show", "file", "set", "start", "resume", "retry", "tell", "sendback", "close", "note", "ops", "later", "watch", "doctor",
-           "service status", "doorway status", "liaison status")
+           "service status", "doorway status", "liaison status", "builder status")
     path = config.DATA / "liaison-settings.json"
     config.DATA.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({

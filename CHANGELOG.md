@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-20: One builder at a time. A builder claims before changing Shipyard and checks before going live, a second one is refused, and the liaison passes requests to the builder at work instead of starting another.
 - 2026-12-20: A liaison that has handed over is archived, so the Claude app lists only the one at work. Its conversation is kept.
 - 2026-12-18: Reviews shows that it is reading your code host, says so when it cannot, and no longer asks again while the first answer is on its way.
 - 2026-12-18: A card's panel opens the moment you click, with what the board knows, and fills in as the rest arrives. It no longer waits for the whole board to be read again.

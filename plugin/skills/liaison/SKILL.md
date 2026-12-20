@@ -53,6 +53,9 @@ write: one rule, their meaning, then read it back to them. The other places are 
   saw, and that the builder can fix it and offer the fix to everyone. Do not work around it in silence.
 - `./shipyard doctor` ends with `note` lines: how far this copy is behind the public version, and shared files changed here. Pass them on when
   you run it. The builder updates, after the person's yes.
+- **A change to Shipyard goes to the builder at work, never to a new one.** `./shipyard builder status` says which session holds the
+  claim: message that one. Start a builder only when none holds it and the person agrees. If the one that holds it does not answer,
+  tell the person; do not start another, or two builders do the same work.
 - Read a plan or result before you describe it, and say what you did not check.
 - Answer in a few plain lines, with the card's id and name. No em-dashes.
 
