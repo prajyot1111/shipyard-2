@@ -224,6 +224,51 @@ class ReposTest(unittest.TestCase):
         sh(self.web, "git", "fetch", "-q")
         self.assertEqual(work.git(self.web, "show", "origin/lab:page.txt"), "two")
 
+    def lab_in_both(self):
+        text = config.CONFIG.read_text().replace("[spaces.work.repos.web]", '[spaces.work.repos.app.moves.lab]\nlabel = "Try it"\nhow = "merge"\nto = "lab"\n[spaces.work.repos.web]', 1)
+        config.CONFIG.write_text(text)
+        sh(self.repo, "git", "push", "-q", "origin", "HEAD:lab")
+
+    def test_a_move_is_offered_only_for_a_repo_the_card_changed(self):
+        self.lab_in_both()
+        card_id = self.handed_over("web")
+        self.assertEqual(list(moves.offered(store.get(card_id))), ["web/lab"])
+
+    def test_one_button_moves_both_and_only_when_neither_conflicts(self):
+        self.lab_in_both()
+        card_id = self.handed_over()
+        offered = moves.offered(store.get(card_id))
+        self.assertEqual(list(offered), ["app/lab", "web/lab", "*/lab"])
+        self.assertEqual(offered["*/lab"]["label"], "Try it (both)")
+        self.assertIn("only when none of them conflicts", view.card(card_id)["moves"][2]["does"])
+        # Someone else changed the same line on web's lab: nothing goes to either.
+        sh(self.web, "git", "checkout", "-q", "--detach", "origin/lab")
+        (self.web / "page.txt").write_text("theirs\n")
+        sh(self.web, "git", "commit", "-qam", "theirs")
+        sh(self.web, "git", "push", "-q", "origin", "HEAD:lab")
+        said = moves.start(card_id, "*/lab")
+        self.assertIn("nothing was sent, because web conflicts", said)
+        sh(self.repo, "git", "fetch", "-q")
+        self.assertEqual(work.git(self.repo, "show", "origin/lab:a.txt"), "one", "app was not sent either")
+        with self.assertRaisesRegex(Refused, "no open approval"):
+            moves.send(card_id, "app/lab")
+        # Once web's lab no longer conflicts, the one button sends both.
+        sh(self.web, "git", "reset", "-q", "--hard", "HEAD~1")
+        sh(self.web, "git", "push", "-q", "-f", "origin", "HEAD:lab")
+        said = moves.start(card_id, "*/lab")
+        self.assertEqual(said.count("merged"), 2, said)
+        sh(self.repo, "git", "fetch", "-q")
+        sh(self.web, "git", "fetch", "-q")
+        self.assertEqual((work.git(self.repo, "show", "origin/lab:a.txt"), work.git(self.web, "show", "origin/lab:page.txt")), ("two", "two"))
+
+    def test_a_session_cannot_press_the_one_button(self):
+        self.lab_in_both()
+        card_id = self.handed_over()
+        with mock.patch.object(publish, "by_person", side_effect=Refused("no")), self.assertRaises(Refused):
+            moves.start(card_id, "*/lab")
+        sh(self.web, "git", "fetch", "-q")
+        self.assertEqual(work.git(self.web, "show", "origin/lab:page.txt"), "one")
+
     def test_a_merged_card_tidies_both_worktrees_and_keeps_one_with_lost_work(self):
         card_id = self.handed_over()
         trees = [Path(one["worktree"]) for one in store.each(store.get(card_id))]

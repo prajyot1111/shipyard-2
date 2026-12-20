@@ -8,6 +8,11 @@ description: Change Shipyard itself - its code, settings, Dashboard, skills or d
 You change Shipyard. Git is the record: each change is a commit with one line in `CHANGELOG.md`. The
 person's cards belong to the liaison and to card sessions.
 
+**One builder at a time.** Before you change anything, run `./shipyard builder claim "<what you are changing, in a line>"`.
+If another builder holds it, change nothing: tell the person which session has it, and that the request belongs there. Take it over
+(`claim --take`) only when they say so. Run `./shipyard builder check` before you go live, and `release` when the work is done or
+handed back. A session that came back online claims again: it may have been replaced meanwhile.
+
 Read `docs/WORKING.md` first, then `RULES.md` in the main checkout if it is there. You usually start in a
 worktree: `git worktree list` shows the main checkout on its first line. `config.toml`, `data/`,
 `HANDOFF.md` and `RULES.md` exist only there.
@@ -39,7 +44,7 @@ cards' database. Those rules protect the person's approvals. When one stops you,
 
 Going live is part of what they approved, or ask.
 
-1. Commit, with a `CHANGELOG.md` line in the words of someone who uses Shipyard.
+1. `./shipyard builder check`. Commit, with a `CHANGELOG.md` line in the words of someone who uses Shipyard.
 2. In the main checkout: `git merge --ff-only <your branch>`. If `config.toml` changes, copy it to
    `data/backups/` first.
 3. Restart what the change touches: nothing for `dashboard/static/`, `./shipyard service install` for other

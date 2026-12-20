@@ -1,6 +1,7 @@
-"""Tidy up after a card is done: its session, its worktree, its branch.
+"""Tidy up after a card is done: its sessions, its worktree, its branch.
 
-The session stops at once. A merged card's worktree and local branch go with it. Any other
+The session stops at once. Once no worktree of the card is left, every session it had is taken off Claude Code's list,
+so the app does not keep them as offline rows; their conversations are kept. A merged card's worktree and local branch go with it. Any other
 worktree is kept for a week, and its branch for good. Nothing that exists only here is ever
 deleted: changed files, or commits the pull request did not have, keep their worktree and say so.
 """
@@ -38,7 +39,26 @@ def _in_use(card, tree, repo) -> str | None:
 def tidy(card) -> str | None:
     """One card. Every step looks at what is there first, so running it again is safe."""
     session.stop(card)
-    return "; ".join(filter(None, map(_tidy, store.each(card)))) or None
+    said = list(map(_tidy, store.each(card)))
+    if not any(one["worktree"] for one in store.each(store.get(card["id"]))):
+        said.append(_forget(card))
+    return "; ".join(filter(None, said)) or None
+
+
+FORGOT = "took its sessions off Claude Code's list"
+
+
+def _forget(card) -> str | None:
+    """Every session the card had, once its worktrees are gone. Once."""
+    if FORGOT in [e["text"] for e in store.events(card["id"], "tidied")]:
+        return None
+    had = {card["session"], *(e["text"] for e in store.events(card["id"], "session_started"))}
+    try:
+        gone = session.remove(card, had)
+    except (Refused, ValueError) as error:
+        return f"could not take its sessions off Claude Code's list ({error})"
+    store.note(card["id"], "shipyard", "tidied", FORGOT)
+    return f"{FORGOT}: {', '.join(gone)}" if gone else None
 
 
 def _tidy(card) -> str | None:
@@ -85,11 +105,12 @@ def once() -> list[str]:
     out = []
     for card in store.cards("done"):
         trees = any(one["worktree"] for one in store.each(card))
-        if trees or (card["session"] and not store.events(card["id"], "tidied")):
+        tidied = [e["text"] for e in store.events(card["id"], "tidied")]
+        if trees or (card["session"] and FORGOT not in tidied):  # cards done before this change get it too, once
             try:
                 if said := tidy(card):
                     out.append(f"{card['id']}: {said}")
-                elif not trees:
+                elif not trees and not tidied:
                     store.note(card["id"], "shipyard", "tidied", "stopped its session")
             except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 out.append(f"{card['id']}: could not tidy ({error})")
