@@ -3,7 +3,8 @@ Shipyard commands when asked and keeps HANDOFF.md current. It can close a
 card when asked, and cannot approve, ship or start a move.
 
 The loop replaces it once a day, while nobody is using it, so its context never fills up. The new
-one starts from HANDOFF.md. One that has ended, after a restart of the computer say, is replaced too.
+one starts from HANDOFF.md. One that has ended, after a restart of the computer say, is replaced too. A liaison that has
+handed over is archived: off Claude Code's list and the app, with its conversation kept.
 """
 
 import json
@@ -75,7 +76,32 @@ def replace() -> str:
         raise Refused(f"The liaison started as {short.group(1)}, but Claude Code does not list it.")
     _file().write_text(json.dumps({"session": new, "started": datetime.now().isoformat(timespec="seconds")}))
     session.stop(card)
+    _archive(card)
     return f"on, as {NAME}"
+
+
+def _archive(card):
+    """Take a liaison that has handed over off Claude Code's list, so the app shows only the one at work. Its conversation is
+    kept: `claude --resume` finds it."""
+    if card["session"]:
+        try:
+            session.claude(card, "rm", card["session"][:8])
+        except Refused:
+            pass  # gone already; `tidy` looks again
+
+
+def tidy() -> list[str]:
+    """Archive every earlier liaison still on the list: one that ended by itself, or was left by an older Shipyard."""
+    record = _record()
+    card = _card(record)
+    live = {r.get("sessionId") for r in json.loads(session.claude(card, "agents", "--json") or "[]") if r.get("pid")}
+    out = []
+    for row in json.loads(session.claude(card, "agents", "--json", "--all") or "[]"):
+        if (row.get("name") == NAME and row.get("cwd") == str(config.ROOT) and row.get("sessionId") not in live | {record.get("session")}
+                and row.get("state") != "working"):
+            _archive({**card, "session": row.get("sessionId") or row["id"]})
+            out.append(row["id"])
+    return [f"liaison: archived {len(out)} earlier session{'' if len(out) == 1 else 's'}"] if out else []
 
 
 def start() -> str:
@@ -109,9 +135,9 @@ def keep() -> list[str]:
     card = _card(record)
     row = session.live(card)
     if row is None:
-        return [f"liaison: {replace()}, the last one had ended"]
+        return [f"liaison: {replace()}, the last one had ended", *tidy()]
     path = session.transcript(card)
     quiet = time.time() - path.stat().st_mtime if path else 0
     if row.get("state") != "working" and due(record, datetime.now(), quiet):
         return [f"liaison: {replace()}, replaced for the day"]
-    return []
+    return tidy()

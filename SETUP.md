@@ -363,7 +363,8 @@ One long-running session in the Shipyard folder, named "Shipyard liaison". The p
 (often from a phone); it runs Shipyard commands and keeps `HANDOFF.md`. It closes a card only
 when asked, cannot approve or ship, and changes no code. Small runs it does itself go in the Ops log
 (Cards, then Ops log), never on the board. The loop replaces it daily (after 04:00, once unused for 30 minutes) and
-the new one starts from `HANDOFF.md`; one that ended is replaced too.
+the new one starts from `HANDOFF.md`; one that ended is replaced too. Each one that has handed over is archived: it leaves the
+Claude app's list, and `claude --resume` still finds its conversation.
 
 ```
 [liaison]

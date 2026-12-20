@@ -69,6 +69,9 @@ class SessionTest(unittest.TestCase):
         if args[0] == "stop":
             self.stopping = args[1]  # gone only the second time anyone looks, as in real life
             return ""
+        if args[0] == "rm":
+            self.rows = {k: r for k, r in self.rows.items() if r["id"] != args[1]}
+            return f"removed {args[1]}"
         flags, was = list(args[args.index("--bg") + 2:]), args[1] if args[0] == "--resume" else None
         copied = was and (flags or was[:8] in self.workers)
         going = was if was and not copied else self.next
@@ -250,7 +253,8 @@ class SessionTest(unittest.TestCase):
         liaison.start()
         self.next = NEW
         liaison.replace()
-        self.assertIsNone(self.rows[OLD]["pid"])
+        self.assertNotIn(OLD, self.rows, "the one that handed over is archived")
+        self.assertIn(("stop", OLD[:8]), self.calls)
         self.assertIn(NEW, liaison.status())
 
 
