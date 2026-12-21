@@ -17,7 +17,7 @@ stands, and only when it holds the approved commits and nothing more.
 
 With several repos, a move is offered only for a repo the card changed. When two or more of them offer the same move,
 one more button makes it in all of them at once (`*/<move>`): it pushes only when none of them conflicts. If one does,
-nothing is sent, and that repo's own button lets the session resolve it.
+nothing is sent until the card's session has resolved it, and then all of them go together.
 """
 
 import shutil
@@ -32,6 +32,10 @@ STATES = ("building", "result_ready", "shipping")
 
 
 ALL = "*"
+
+
+class There(Refused):
+    """Nothing to send: the target has it all."""
 
 
 def offered(card) -> dict:
@@ -110,50 +114,86 @@ def start(card_id, key) -> str:
     git(card["worktree"], "worktree", "add", "--detach", str(tree), f"origin/{move['to']}")
     if _build(card, move, tree, ref):
         return send(card_id, key)
-    how = ("finish the merge with `git commit --no-edit`" if move["how"] == "merge" else
-           "`git cherry-pick --continue`, then pick the rest in order with `git cherry-pick -x <sha>` (skip one that is "
-           f"already there). The commits are: {' '.join(_commits(card, ref))}")
-    store.note(card_id, "shipyard", "move_conflict", f"{move['label']} conflicts; its session resolves it")
+    files = _conflicts(tree)
+    store.note(card_id, "shipyard", "move_conflict", f"{move['label']} conflicts in {files}; its session resolves it")
     session.wake(card_id, f"{config.person(True)} asked for \"{move['label']}\": your commits up to {ref[:10]} go to {move['to']}. It "
-                          f"conflicts. Work only in {tree}, a separate checkout of {move['to']}. Resolve every conflict so "
-                          f"that both sides keep their meaning, {how}. Add nothing else. Then run "
-                          f"`shipyard moved {card_id} {key}`, which sends it, and say on the card what conflicted and how "
-                          "you resolved it. Your own worktree, branch and pull request stay as they are: hand nothing over "
-                          "again for this.", "person")
-    return f"{move['label']}: it conflicts with {move['to']}. The session is resolving it."
+                          f"conflicts in {files}. Work only in {tree}, a separate checkout of {move['to']}. Resolve every conflict so "
+                          f"that both sides keep their meaning, {_how(card, move, ref)}. {_then(card_id, key)}", "person")
+    return f"{move['label']}: it conflicts with {move['to']} in {files}. The session is resolving it."
+
+
+def _conflicts(tree) -> str:
+    """The files it stopped at, in words."""
+    files = git(tree, "diff", "--name-only", "--diff-filter=U").splitlines()
+    return ", ".join(files[:8]) + (f" and {len(files) - 8} more" if len(files) > 8 else "")
+
+
+def _how(card, move, ref) -> str:
+    return ("finish the merge with `git commit --no-edit`" if move["how"] == "merge" else
+            "`git cherry-pick --continue`, then pick the rest in order with `git cherry-pick -x <sha>` (skip one that is "
+            f"already there). The commits are: {' '.join(_commits(card, ref))}")
+
+
+def _then(card_id, key) -> str:
+    key = f"'{key}'" if key.startswith(ALL) else key  # a shell would read the star
+    return (f"Add nothing else. Then run `shipyard moved {card_id} {key}`, which sends it, and say on the card what conflicted and how "
+            "you resolved it. Your own worktree, branch and pull request stay as they are: hand nothing over again for this.")
 
 
 def _all(card_id, key) -> str:
-    """The same move in every repo that offers it, sent only when none of them conflicts."""
+    """The same move in every repo that offers it, sent only when none of them conflicts. When one does, the session resolves it,
+    and then all of them go together."""
     whole = store.get(card_id)
     together, name = _move(whole, key), key.partition("/")[2]
-    keys = [f"{repo}/{name}" for repo in together["repos"]]
     publish.by_person("start a move")
-    made, stuck = [], []
-    for each in keys:
+    made, stuck = {}, []
+    for each in [f"{repo}/{name}" for repo in together["repos"]]:
         move, card = _move(whole, each), _in(whole, each)
         ref = checks.head(card)
         git(card["worktree"], "fetch", "--quiet", "origin", card["base"], move["to"])
         _clear(card, each)
         tree = _tree(card, each)
         git(card["worktree"], "worktree", "add", "--detach", str(tree), f"origin/{move['to']}")
-        made.append((each, card, ref))
+        made[each] = ref
         if not _build(card, move, tree, ref):
-            stuck.append(card["repo"])
-    if stuck:
-        for each, card, _ in made:
-            _clear(card, each)
-        store.note(card_id, "shipyard", "move_conflict", f"{together['label']} sent nothing: {', '.join(stuck)} conflicts")
-        return (f"{together['label']}: nothing was sent, because {' and '.join(stuck)} conflicts with {together['to']}. "
-                f"Use the button for {'that repo' if len(stuck) == 1 else 'each repo'}: its session resolves it.")
-    for each, card, ref in made:
-        store.note(card_id, "person", "approved", "", what=f"move {each}", ref=ref, by=publish.approved_from.get())
-    said = []
-    for each, card, _ in made:
+            stuck.append((card, move, tree, ref, _conflicts(tree)))
+    store.note(card_id, "person", "approved", "", what=f"move {key}", ref=made, by=publish.approved_from.get())
+    if not stuck:
+        return _send_all(card_id, key)
+    names, where = " and ".join(card["repo"] for card, *_ in stuck), "; ".join(f"{card['repo']}: {files}" for card, *_, files in stuck)
+    store.note(card_id, "shipyard", "move_conflict", f"{together['label']} sent nothing yet: it conflicts in {where}. Its session resolves it")
+    parts = " ".join(f"In {card['repo']}: {files}. Work only in {tree}, a separate checkout of {move['to']}, and {_how(card, move, ref)}."
+                     for card, move, tree, ref, files in stuck)
+    session.wake(card_id, f"{config.person(True)} asked for \"{together['label']}\": your commits go to {together['to']} in {' and '.join(together['repos'])}, "
+                          f"all together. {names} conflicts, so nothing was sent yet. Resolve every conflict so that both sides keep their meaning. "
+                          f"{parts} The other repos are put together already. {_then(card_id, key)}", "person")
+    return f"{together['label']}: nothing was sent yet, because {names} conflicts with {together['to']} ({where}). The session is resolving it, then sends all of them."
+
+
+def _send_all(card_id, key) -> str:
+    """Every repo of one press. All are looked at before the first is pushed; one that went already is not sent twice."""
+    card = store.get(card_id)
+    given, events = _open(card, key), store.events(card_id, "moved")
+    left = {each: ref for each, ref in given["data"]["ref"].items()
+            if not any(e["id"] > given["id"] and e["data"].get("what") == f"move {each}" for e in events)}
+    if not left:
+        raise Refused(f"There is no open approval for this: all of it was sent. {config.person(True)} starts it again on the card.")
+    said, failed = [], []
+    for each, ref in list(left.items()):
         try:
-            said.append(send(card_id, each))
-        except Refused as error:  # the target moved on in the moment between: say what went and what did not
-            said.append(f"{card['repo']} was not sent: {error}")
+            _ready(_in(card, each), _move(card, each), _tree(card, each), ref)
+        except There as error:  # that one needs nothing, and does not hold up the rest
+            said.append(f"{each.partition('/')[0]}: {error}")
+            del left[each]
+    if not left:
+        raise Refused(" ".join(said))
+    for each, ref in left.items():
+        try:
+            said.append(_send(card_id, each, ref))
+        except Refused as error:  # somebody pushed in the moment between: say what went and what did not
+            failed.append(f"{each.partition('/')[0]} was not sent: {error}")
+    if failed:
+        raise Refused(" ".join(said + failed))
     return " ".join(said)
 
 
@@ -168,17 +208,23 @@ def _build(card, move, tree, ref) -> bool:
     return True
 
 
+def _open(card, key) -> dict:
+    """The person's press that still stands for this move."""
+    given = next((e for e in reversed(store.events(card["id"], "approved", "moved")) if e["data"].get("what") == f"move {key}"), None)
+    if not given or given["kind"] == "moved" or datetime.now(timezone.utc) - datetime.fromisoformat(given["at"]) > timedelta(days=1):
+        raise Refused(f"There is no open approval for this. {config.person(True)} starts it: {_move(card, key)['label']} on the card.")
+    return given
+
+
 def send(card_id, key) -> str:
     """Push what was put together, if the approval stands and it is only what was approved."""
-    card = store.get(card_id)
-    move, card = _move(card, key), _in(card, key)
-    tree = _tree(card, key)
-    events = store.events(card_id, "approved", "moved")
-    given = next((e for e in reversed(events) if e["data"].get("what") == f"move {key}"), None)
-    if not given or given["kind"] == "moved" or (
-            datetime.now(timezone.utc) - datetime.fromisoformat(given["at"]) > timedelta(days=1)):
-        raise Refused(f"There is no open approval for this. {config.person(True)} starts it: {move['label']} on the card.")
-    ref = given["data"]["ref"]
+    if key.startswith(f"{ALL}/"):
+        return _send_all(card_id, key)
+    return _send(card_id, key, _open(store.get(card_id), key)["data"]["ref"])
+
+
+def _ready(card, move, tree, ref) -> tuple[str, str]:
+    """Refuse anything unfinished, out of date, or more than was approved. Pushes nothing."""
     if not tree.exists():
         raise Refused(f"There is nothing put together at {tree}.")
     if git(tree, "status", "--porcelain"):
@@ -186,23 +232,32 @@ def send(card_id, key) -> str:
     git(tree, "fetch", "--quiet", "origin", move["to"])
     target, here = f"origin/{move['to']}", git(tree, "rev-parse", "HEAD")
     if not _git(tree, "merge-base", "--is-ancestor", target, "HEAD"):
-        if move["how"] == "merge":
-            raise Refused(f"{move['to']} moved on meanwhile. Run `git merge {target}` in {tree}, then this again.")
-        raise Refused(f"{move['to']} moved on meanwhile. Run `git rebase {target}` in {tree}, then this again.")
+        raise Refused(f"{move['to']} moved on meanwhile. Run `git {'merge' if move['how'] == 'merge' else 'rebase'} {target}` in {tree}, then this again.")
     if move["how"] == "merge":
         if not _git(tree, "merge-base", "--is-ancestor", ref, "HEAD"):
             raise Refused(f"It does not hold the approved commit {ref[:10]}.")
         if extra := git(tree, "rev-list", "--no-merges", "HEAD", "--not", target, ref).split():
             raise Refused(f"It holds commits nobody approved: {' '.join(c[:10] for c in extra)}.")
+    else:
+        mine = git(tree, "rev-list", "HEAD", "--not", target).split()
+        if not mine:
+            raise There(f"Everything is on {move['to']} already.")
+        if len(mine) > len(_commits(card, ref)):
+            raise Refused("It holds more commits than were approved.")
+    return target, here
+
+
+def _send(card_id, key, ref) -> str:
+    card = store.get(card_id)
+    move, card = _move(card, key), _in(card, key)
+    tree = _tree(card, key)
+    target, here = _ready(card, move, tree, ref)
+    if move["how"] == "merge":
         git(tree, "push", "--quiet", "origin", f"HEAD:refs/heads/{move['to']}")
         said = f"merged {ref[:10]} into {move['to']} as {here[:10]}"
         extra = {}
     else:
         mine = git(tree, "rev-list", "HEAD", "--not", target).split()
-        if not mine:
-            raise Refused(f"Everything is on {move['to']} already.")
-        if len(mine) > len(_commits(card, ref)):
-            raise Refused("It holds more commits than were approved.")
         branch = f"{card['branch']}-{move['to']}"
         there = (git(tree, "ls-remote", "origin", f"refs/heads/{branch}").split() or [""])[0]
         git(tree, "push", "--quiet", f"--force-with-lease=refs/heads/{branch}:{there}", "origin", f"HEAD:refs/heads/{branch}")

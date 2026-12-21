@@ -168,7 +168,7 @@ def act(card_id, name, body):
         _busy.add(card_id)
     try:
         out = ACTIONS[name](card_id, body)
-        return {"ok": True, "said": out if name == "edit" else []}
+        return {"ok": True, "said": out if name == "edit" else [out] if name == "move" else []}
     finally:
         with _guard:
             _busy.discard(card_id)

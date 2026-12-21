@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-21: When one button moves several repos and one of them conflicts, the card's session is told by itself, with the files, and sends all of them once it is resolved. The Dashboard says so too, where it only said "Done".
 - 2026-12-21: Cards can be edited after they are filed. Edit, on a card that has not started, changes every field, its space too, and says what did not fit there. A base or model that does not exist is refused, here and in `shipyard set`. Any card's title can change later, as a label only. While a card plans, you can switch whether its plan waits for you.
 - 2026-12-20: A card in several repos shows Merge to dev (and any other move) only for the repos it changed, plus one button for all of them that sends nothing unless none conflicts.
 - 2026-12-20: A finished card's sessions come off Claude Code's list once its worktree is gone, so the app stops showing them as offline. Their conversations are kept.
