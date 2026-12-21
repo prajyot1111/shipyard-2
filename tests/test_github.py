@@ -21,7 +21,7 @@ class GitHubTest(unittest.TestCase):
                 return answers[(method, path)]()
             if (method, path) in answers:
                 return answers[(method, path)]
-            if path == "/graphql":
+            if path == "/graphql" or path.rsplit("/", 2)[-2] in ("comments", "reviews"):  # one comment or review, by its id
                 return {}
             return {"login": "me"} if path == "/user" else {**PR, **(pr or {})} if path.endswith("/pulls/7") else \
                 {"statuses": []} if path.endswith("/status") else {"check_runs": []} if path.endswith("/check-runs") else []
@@ -67,11 +67,46 @@ class GitHubTest(unittest.TestCase):
         self.sent(lambda h: h.look(7), pr={"state": "closed"})
         self.assertEqual(self.got["state"], "declined")
 
+    def test_a_token_that_may_not_read_check_runs_still_reads_the_rest(self):
+        def no():
+            raise Refused("GitHub said 403 to GET /repos/team/app/commits/abc/check-runs: Resource not accessible by personal access token")
+        answers = {("GET", "/repos/team/app/commits/abc/check-runs"): no,
+                   ("GET", "/repos/team/app/pulls/7/comments"): [{"id": 1, "user": {"login": "ann"}, "body": "why?", "path": "a.py", "line": 3}]}
+        self.sent(lambda h: h.look(7), answers)
+        self.assertEqual((self.got["ci"]["state"], len(self.got["comments"])), ("unread", 1))
+        failed = {"statuses": [{"state": "failure", "context": "build", "target_url": "u"}]}
+        self.sent(lambda h: h.look(7), {**answers, ("GET", "/repos/team/app/commits/abc/status"): failed})
+        self.assertEqual(self.got["ci"], {"state": "failed", "name": "build", "url": "u"})
+
+        def down():
+            raise Refused("GitHub said 500 to GET /repos/team/app/commits/abc/check-runs: oops")
+        with self.assertRaisesRegex(Refused, "500"):
+            self.sent(lambda h: h.look(7), {("GET", "/repos/team/app/commits/abc/check-runs"): down})
+
+    def test_a_pull_request_is_fetched_by_the_name_github_keeps_for_it(self):
+        self.sent(lambda h: h.look(7), pr={"head": {"sha": "abc", "ref": "main"}})  # a fork whose branch is main
+        self.assertEqual((self.got["source"], self.got["ref"]), ("main", "refs/pull/7/head"))
+
     def test_a_reply_goes_under_its_comment_and_never_twice(self):
         self.assertEqual(self.sent(lambda h: h.reply(7, 1, "done")), [("POST", "/repos/team/app/pulls/7/comments/1/replies", {"body": "done"})])
         self.assertEqual(self.sent(lambda h: h.reply(7, "i5", "done")), [("POST", "/repos/team/app/issues/7/comments", {"body": "done"})])
         said = {("GET", "/repos/team/app/pulls/7/comments"): [{"id": 3, "user": {"login": "me"}, "body": "done", "in_reply_to_id": 1}]}
         self.assertEqual(self.sent(lambda h: h.reply(7, 1, "done"), said), [])
+
+    def test_a_reply_to_a_follow_up_goes_under_the_first_comment_of_its_thread(self):
+        thread = {("GET", "/repos/team/app/pulls/comments/4"): {"id": 4, "in_reply_to_id": 1}}
+        self.assertEqual(self.sent(lambda h: h.reply(7, 4, "done"), thread), [("POST", "/repos/team/app/pulls/7/comments/1/replies", {"body": "done"})])
+        said = {**thread, ("GET", "/repos/team/app/pulls/7/comments"): [{"id": 5, "user": {"login": "me"}, "body": "done", "in_reply_to_id": 1}]}
+        self.assertEqual(self.sent(lambda h: h.reply(7, 4, "done"), said), [])
+
+    def test_the_same_words_to_two_comments_on_the_whole_pull_request_are_both_posted(self):
+        ann = {("GET", "/repos/team/app/issues/comments/5"): {"user": {"login": "ann"}, "html_url": "https://github.example/c5"},
+               ("GET", "/repos/team/app/issues/comments/6"): {"user": {"login": "bo"}, "html_url": "https://github.example/c6"}}
+        first = "In reply to [ann's comment](https://github.example/c5):\n\nFixed."
+        self.assertEqual(self.sent(lambda h: h.reply(7, "i5", "Fixed."), ann), [("POST", "/repos/team/app/issues/7/comments", {"body": first})])
+        said = {**ann, ("GET", "/repos/team/app/issues/7/comments"): [{"id": 8, "user": {"login": "me"}, "body": first}]}
+        self.assertEqual(self.sent(lambda h: h.reply(7, "i5", "Fixed."), said), [])
+        self.assertEqual(self.sent(lambda h: h.reply(7, "i6", "Fixed."), said)[0][2]["body"], "In reply to [bo's comment](https://github.example/c6):\n\nFixed.")
 
     def test_a_review_comment_and_a_verdict_are_posted_once(self):
         self.assertEqual(self.sent(lambda h: h.comment(7, "x", "a.py", 3)),

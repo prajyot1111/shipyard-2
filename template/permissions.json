@@ -36,6 +36,8 @@
       "Bash(*shipyard retry*)", "Bash(*shipyard doorway*)", "AskUserQuestion",
       "mcp__bitbucket__bb_post", "mcp__bitbucket__bb_put", "mcp__bitbucket__bb_patch", "mcp__bitbucket__bb_delete",
       "mcp__github",
+      "Bash(*gh pr create*)", "Bash(*gh pr edit*)", "Bash(*gh pr ready*)", "Bash(*gh pr merge*)", "Bash(*gh pr review*)",
+      "Bash(*gh pr comment*)", "Bash(*gh pr close*)", "Bash(*gh api*)",
       "mcp__shortcut__stories-create",
       "mcp__claude-in-chrome", "EnterWorktree", "ExitWorktree"
     ]

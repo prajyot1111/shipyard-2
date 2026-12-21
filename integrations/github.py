@@ -118,6 +118,7 @@ class Host:
         reviews = [r for r in _pages(f"{self.base}/{number}/reviews") if (r.get("user") or {}).get("login") != me]
         return {"state": "merged" if pr.get("merged") else "declined" if pr["state"] == "closed" else "open",
                 "draft": bool(pr.get("draft")), "head": head, "source": pr["head"]["ref"], "into": pr["base"]["ref"],
+                "ref": f"refs/pull/{number}/head",  # where GitHub keeps the head of every pull request, one from a fork too
                 "body": pr.get("body") or "", "comments": self._comments(number, me, reviews),
                 "reviews": [{"by": r["user"]["login"], "state": r["state"].lower(), "at": r.get("submitted_at")}
                             for r in reviews if r.get("state") in ("APPROVED", "CHANGES_REQUESTED")],
@@ -140,7 +141,12 @@ class Host:
         return out
 
     def _ci(self, head) -> dict:
-        runs = _pages(f"{self.repo}/commits/{head}/check-runs")
+        try:
+            runs, unread = _pages(f"{self.repo}/commits/{head}/check-runs"), False
+        except Refused as error:  # a fine-grained token cannot be given check runs: the commit statuses are still read
+            if "GitHub said 403" not in str(error):
+                raise
+            runs, unread = [], True
         old = _call("GET", f"{self.repo}/commits/{head}/status")
         bad = [r for r in runs if r.get("conclusion") in ("failure", "timed_out", "cancelled", "action_required", "startup_failure")]
         if bad:
@@ -149,6 +155,8 @@ class Host:
             return {"state": "failed", "name": sad[0].get("context"), "url": sad[0].get("target_url")}
         if any(r.get("status") != "completed" for r in runs) or any(s["state"] == "pending" for s in old.get("statuses") or []):
             return {"state": "running"}
+        if unread:
+            return {"state": "unread", "name": "GitHub does not show this token the check runs, so only commit statuses were read"}
         return {"state": "passed" if runs or old.get("statuses") else "none"}
 
     def _mine(self, number, path) -> list[dict]:
@@ -185,13 +193,27 @@ class Host:
             _call("POST", f"{self.base}/{number}/reviews",
                   {"event": "APPROVE"} if verdict == "approve" else {"event": "REQUEST_CHANGES", "body": "Changes requested: see the comments."})
 
+    def _answering(self, number, comment) -> str:
+        """A first line that links the comment on the whole pull request, or the review, that a reply answers."""
+        key = str(comment or "")
+        where = f"{self.repo}/issues/comments/{key[1:]}" if key[:1] == "i" else f"{self.base}/{number}/reviews/{key[1:]}" if key[:1] == "r" else ""
+        if not where or not key[1:].isdigit():
+            return ""
+        one = _call("GET", where)
+        who, url = (one.get("user") or {}).get("login"), one.get("html_url")
+        return f"In reply to [{who + chr(39) + 's' if who else 'this'} comment]({url}):\n\n" if url else ""
+
     def reply(self, number, comment, text):
         """Answer a comment once: the same words under the same comment are not posted twice."""
         line = isinstance(comment, int) or str(comment or "").isdigit()
+        if line:  # GitHub takes a reply only under the first comment of a thread, and keeps it there
+            first = _call("GET", f"{self.base}/comments/{int(comment)}").get("in_reply_to_id") or int(comment)
+        else:  # these all land in one list, so each names the comment it answers
+            text = self._answering(number, comment) + text
         for c in self._mine(number, line):
-            if (c.get("body") or "").strip() == text.strip() and (not line or c.get("in_reply_to_id") == int(comment)):
+            if (c.get("body") or "").strip() == text.strip() and (not line or c.get("in_reply_to_id") == first):
                 return
         if line:
-            _call("POST", f"{self.base}/{number}/comments/{int(comment)}/replies", {"body": text})
+            _call("POST", f"{self.base}/{number}/comments/{first}/replies", {"body": text})
         else:
             _call("POST", f"{self.repo}/issues/{number}/comments", {"body": text})

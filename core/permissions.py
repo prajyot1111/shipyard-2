@@ -22,7 +22,8 @@ TOKENS = {
                          "Bitbucket. It needs read for user, repository and pull requests, and write for pull requests."},
     "github": {"keys": ("GITHUB_PERSONAL_ACCESS_TOKEN",), "server": "@modelcontextprotocol/server-github",
                "how": "Make one at https://github.com/settings/personal-access-tokens: a fine-grained token for the repos Shipyard works on, "
-                      "with read and write for Contents and Pull requests, and read for Commit statuses and Checks."},
+                      "with read and write for Contents and Pull requests, and read for Commit statuses. GitHub gives such a token no access to "
+                      "check runs, so a failing check that is not a commit status is not seen."},
     "shortcut": {"keys": ("SHORTCUT_API_TOKEN",), "server": "@shortcut/mcp@latest",
                  "how": "Make one in Shortcut: Settings, Your account, API tokens."},
 }

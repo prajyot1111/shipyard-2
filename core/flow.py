@@ -37,25 +37,22 @@ def approve_result(card) -> str:
     drafts = [one for one in repos if keeps_draft(config.repo(one["space"], one["repo"]))]
     ready = [one for one in repos if one not in drafts]
 
-    late = [one for one in repos if not has_drafts(config.repo(one["space"], one["repo"]))]
-    if late and len(late) == len(repos):
-        return f"Opens the {into_words(card, late)}. Nobody is asked to review it, and it does not merge."
+    late = [one for one in repos if one in ready and not has_drafts(config.repo(one["space"], one["repo"])) and not one["pr"].get("number")]
+    ready = [one for one in ready if one not in late]  # a pull request that has not opened yet cannot be marked ready
 
     def into(ones):
         return (f"pull request{'s' if len(ones) > 1 else ''} into "
                 + " and ".join(one["base"] + (f" ({one['repo']})" if card["more"] else "") for one in ones))
-    if not ready:
+    if not ready and not late:
         it = ("them drafts", "them") if len(drafts) > 1 else ("it a draft", "it")
         return f"Updates the {into(drafts)} and leaves {it[0]}, for you to mark ready."
-    says = f"Marks the {into(ready)} ready for review" + (f", and leaves the {into(drafts)} as {'drafts' if len(drafts) > 1 else 'a draft'}" if drafts else "")
+    does = ([f"opens the {into(late)}"] if late else []) + ([f"marks the {into(ready)} ready for review"] if ready else []) \
+        + ([f"leaves the {into(drafts)} as {'drafts' if len(drafts) > 1 else 'a draft'}"] if drafts else [])
     if named and card["story"]:
-        says += f", and moves {card['story']} to {config.space(card['space'])['story'].get('review_state', 'Code Review')}"
-    return says + f". It does not merge{' them' if card['more'] else ''}."
-
-
-def into_words(card, ones) -> str:
-    return (f"pull request{'s' if len(ones) > 1 else ''} into "
-            + " and ".join(one["base"] + (f" ({one['repo']})" if card["more"] else "") for one in ones))
+        does.append(f"moves {card['story']} to {config.space(card['space'])['story'].get('review_state', 'Code Review')}")
+    says = ", and ".join(does)
+    return says[0].upper() + says[1:] + (". Nobody is asked to review it, and it does not merge." if late and len(repos) == 1
+                                         else f". It does not merge{' them' if card['more'] else ''}.")
 
 
 def approve_plan(card) -> str:
@@ -129,6 +126,8 @@ def problems(space, key) -> list[str]:
     repo, out = config.repo(space, key), []
     if repo.get("after_approval", "ready") not in AFTER:
         out.append(f"after_approval is {' or '.join(AFTER)}")
+    if keeps_draft(repo) and not has_drafts(repo):
+        out.append('drafts = false with after_approval = "draft": a repo without draft pull requests cannot keep one as a draft')
     if lost := [k for k in repo.get("together", []) if k == key or k not in config.space(space)["repos"]]:
         out.append(f"together names {', '.join(lost)}, which is not another repo of this space")
     wanted = {repo.get("base", "main"), *repo.get("bases", [])}
