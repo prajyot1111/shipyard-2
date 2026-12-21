@@ -1,14 +1,14 @@
 // The New card form: what is wanted, which repos, what kind, and the rest folded away. It offers only what each repo's settings allow.
 import { esc } from './figures.js';
 
-const TYPES = [['work', 'Work'], ['research', 'Research'], ['personal', 'Personal']];
-const KINDS = [['feature', 'Feature'], ['bug', 'Bug'], ['chore', 'Chore'], ['review', 'Review a PR']];
-const EXTRAS = [['unit_tests', 'New unit tests'], ['screenshots', 'Screenshots'], ['design_doc', 'How it works'], ['test_doc', 'How to test by hand'], ['rich_story', 'Fill in the story']];
-const BOXES = ['attended', 'stack', ...EXTRAS.map(([k]) => k)];
+export const TYPES = [['work', 'Work'], ['research', 'Research'], ['personal', 'Personal']];
+export const KINDS = [['feature', 'Feature'], ['bug', 'Bug'], ['chore', 'Chore'], ['review', 'Review a PR']];
+export const EXTRAS = [['unit_tests', 'New unit tests'], ['screenshots', 'Screenshots'], ['design_doc', 'How it works'], ['test_doc', 'How to test by hand'], ['rich_story', 'Fill in the story']];
+export const BOXES = ['attended', 'stack', ...EXTRAS.map(([k]) => k)];
 
-const pick = (name, list, on) => list.map(([v, label]) => `<label class="sw"><input type="radio" name="${name}" value="${v}" ${v === on ? 'checked' : ''}><span>${label}</span></label>`).join('');
-const chip = (name, value, label, on = false, more = '') => `<label class="chip" ${more}><input type="checkbox" name="${name}" value="${esc(value)}" ${on ? 'checked' : ''}><span>${esc(label)}</span></label>`;
-const text = (name, label, hint, more = '') => `<label class="f" ${more}><span>${label}</span><input class="search" name="${name}" placeholder="${esc(hint)}"></label>`;
+export const pick = (name, list, on) => list.map(([v, label]) => `<label class="sw"><input type="radio" name="${name}" value="${v}" ${v === on ? 'checked' : ''}><span>${label}</span></label>`).join('');
+export const chip = (name, value, label, on = false, more = '') => `<label class="chip" ${more}><input type="checkbox" name="${name}" value="${esc(value)}" ${on ? 'checked' : ''}><span>${esc(label)}</span></label>`;
+export const text = (name, label, hint, more = '') => `<label class="f" ${more}><span>${label}</span><input class="search" name="${name}" placeholder="${esc(hint)}"></label>`;
 
 function html(teams, space, own) {
   return `<form method="dialog" class="nc"><header><h2>New card</h2><div class="seg" role="radiogroup" aria-label="Type">${pick('type', TYPES.filter(([t]) => t !== 'personal' || own), 'work')}</div><span class="gap"></span><button class="ibtn" value="no" formnovalidate aria-label="Close without filing">✕</button></header>

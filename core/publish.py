@@ -15,7 +15,7 @@ from contextvars import ContextVar
 
 from . import checks, config, flow, parts, remarks, session, store
 from .config import Refused
-from .work import git, host, named, within
+from .work import alone, git, host, named, within
 
 
 # Where the press came from, for the record. The Dashboard sets it for each request.
@@ -33,18 +33,52 @@ def by_person(what, liaison=False, instead=None):
 
 # --- the session's side ---
 
-def submit_plan(card_id):
-    card = store.get(card_id)
-    ref = store.plan_hash(card_id)
-    if card["state"] == "plan_ready":
+def submit_plan(card_id, change=None):
+    with alone(card_id):
+        card = store.get(card_id)
+        ref = store.plan_hash(card_id)
+        if card["state"] == "plan_ready":
+            return card
+        if card["state"] == "planning":
+            _knows(card, change, ref)
+            checks.readable(card_id, "plan")
+        # Decided as it moves, so an approval switched on at the last moment still counts.
+        card = store.move(card_id, lambda now: "plan_ready" if now["options"]["autonomy"] == "attended" else "building", "session",
+                          "plan written", expect="planning", plan=ref)
+        session.settled(card_id, "change")
         return card
-    if card["state"] == "planning":
-        checks.readable(card_id, "plan")
-    to = "plan_ready" if card["options"]["autonomy"] == "attended" else "building"
-    return store.move(card_id, to, "session", "plan written", expect="planning", plan=ref)
 
 
-def submit_result(card_id, no_code=None, elsewhere=None):
+def submit_result(card_id, no_code=None, elsewhere=None, change=None):
+    with alone(card_id):
+        _knows(store.get(card_id), change)
+        card = _submit_result(card_id, no_code, elsewhere)
+        session.settled(card_id, "change")
+        return card
+
+
+def _knows(card, change, plan=None):
+    """Refuse what was made for the card as it was before an edit. A message waits for the end of the session's turn, so the session
+    may not know of it: only the number of the newest change shows that it does, and this refusal tells it."""
+    news = store.unheard(card["id"]) if card["state"] in store.WORKING else []
+    if not news:
+        return
+    n, what = news[-1]["data"]["n"], "plan" if card["state"] == "planning" else "result"
+    again = f"shipyard submit {card['id']} {what} --change {n}"
+    if change != n:
+        store.note(card["id"], "shipyard", "not_taken", f"The {what} was made before change {n}. The session has been told now", plan=plan)
+        raise Refused(f"The card was changed while you worked, so this was not taken. {told(news)}\n\nBring your {what} in line with that. Then: {again}")
+    old = {e["data"].get("plan") for e in [*news, *store.events(card["id"], "not_taken")] if e["id"] >= news[0]["id"]}
+    if plan and plan in old and any("ask" in e["data"]["was"] for e in news):
+        raise Refused(f"plan.md is still the one written for the earlier request. Work the new one in, or say at its top that it changes nothing. Then: {again}")
+
+
+def told(news) -> str:
+    """What changed, for the session."""
+    return "What changed:\n\n" + "\n\n".join(f"- {line}" for e in news for line in e["data"]["lines"])
+
+
+def _submit_result(card_id, no_code=None, elsewhere=None):
     card = _notice(card_id)
     checks.none_stranded(card)
     if card["state"] == "shipping":
@@ -149,7 +183,7 @@ def pr_body(card) -> str:
     text = (config.card_dir(card["id"]) / "result.md").read_text()
     heads = [rf"Pull request: *{re.escape(card['repo'])}", "Pull request"] if card["more"] else ["Pull request"]
     match = next(filter(None, (re.search(rf"^## {h}\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S) for h in heads)), None)
-    body = (match.group(1).strip() if match else text.split("\n## ")[0].split("\n", 1)[-1].strip()) or card["title"]
+    body = (match.group(1).strip() if match else text.split("\n## ")[0].split("\n", 1)[-1].strip()) or store.first_title(card)
     others = [f"- {one['repo']}: {one['pr']['url']}" for one in store.each(card) if one["pr"].get("url") and one["repo"] != card["repo"]]
     return body + ("\n\nThis change also has a part in:\n" + "\n".join(others) if others else "")
 
@@ -167,8 +201,9 @@ def _draft(card):
     found = place.find(card["branch"])
     if found:
         place.set_body(found["number"], pr_body(card))
+        place.retarget(found["number"], card["base"])  # it may have been opened for another base
     else:
-        title = named(card, config.repo(card["space"], card["repo"]), "pull_title", card["title"])
+        title = named(card, config.repo(card["space"], card["repo"]), "pull_title", store.first_title(card))
         found = place.open_draft(title, card["branch"],
                                  card["base"], pr_body(card))
         store.note(card["id"], "shipyard", "draft_opened", found["url"])

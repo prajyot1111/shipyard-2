@@ -71,8 +71,18 @@ def pending(card_id) -> list[dict]:
     return [e for e in store.events(card_id, "message") if e["id"] not in seen]
 
 
-def wake(card_id, text, actor):
-    store.note(card_id, actor, "message", text)
+NEWS = "news.txt"  # what a session at work still has to hear: core/news.py tells it
+
+
+def settled(card_id, key):
+    """Messages marked with `key` need no delivery any more: the session has their words another way, or newer ones replace them."""
+    (config.card_dir(card_id) / NEWS).unlink(missing_ok=True)
+    if ids := [e["id"] for e in pending(card_id) if key in e["data"]]:
+        store.note(card_id, "shipyard", "delivered", ids=ids)
+
+
+def wake(card_id, text, actor, **data):
+    store.note(card_id, actor, "message", text, **data)
     store.update(card_id, needs=None)
     ensure(card_id)
 
@@ -146,7 +156,7 @@ def _settings_file(card) -> Path:
 
 def name(card) -> str:
     """What the session is called in the app: the card, a few words, and which try it is."""
-    words = card["options"].get("short") or re.split(r"[:(]", re.sub(r"^\[[^]]*\]\s*", "", card["title"]))[0]
+    words = card["options"].get("short") or re.split(r"[:(]", re.sub(r"^\[[^]]*\]\s*", "", store.first_title(card)))[0]
     words = " ".join(words.split())
     if len(words) > 32:
         words = words[:33].rsplit(" ", 1)[0]
@@ -170,6 +180,29 @@ def live(card) -> dict | None:
         return None
     rows = json.loads(claude(card, "agents", "--json") or "[]")
     return next((r for r in rows if r.get("sessionId") == card["session"] and r.get("pid")), None)
+
+
+USUAL_MODELS = ("opus", "sonnet", "haiku")
+
+
+def check_model(name):
+    """Refuse a model Claude Code does not know. It says so by itself, before it needs a login: `--bare` has none, and the
+    address leads nowhere, so nothing is sent and nothing is used."""
+    if name in USUAL_MODELS:
+        return
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC"))} | {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9"}
+    if not re.fullmatch(r"[A-Za-z0-9][\w.:/@\[\]-]*", name):
+        raise Refused(f"There is no model {name or 'without a name'}. Usual ones: {', '.join(USUAL_MODELS)}.")
+    try:
+        done = subprocess.run(["claude", "-p", "--bare", "--model", name, "--tools", "", "--no-session-persistence", "ok"], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=45)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Refused(f"Claude Code could not be asked whether there is a model {name}: {type(error).__name__}. Usual ones: {', '.join(USUAL_MODELS)}.") from None
+    said = done.stdout + done.stderr
+    if "unrecognized_model" in said or "recognize the model" in said:
+        raise Refused(f"There is no model {name}, says Claude Code. Usual ones: {', '.join(USUAL_MODELS)}.")
+    if gone := re.search(r"[^\n]*was retired[^\n]*", said):
+        raise Refused(f"{name} cannot be used: {gone[0].strip(' ⚠')}")
 
 
 def transcript(card) -> Path | None:
@@ -248,7 +281,9 @@ def _launch(card, text):
              "--plugin-dir", str(config.ROOT / "plugin"), "--add-dir", str(config.card_dir(card["id"])), *(c["worktree"] for c in store.each(card)[1:] if c["worktree"])]
     size = here.stat().st_size if here else 0
     store.update(card["id"], app=None)  # the session says its link again each time it starts
-    if here and _equipped(card, card["session"][:8]) and not _held(card):
+    # A change of its model or its repos reaches the session only with new flags.
+    fresh = any(e["id"] > started[-1]["id"] and e["data"].get("relaunch") for e in store.events(card["id"], "set", "changed")) if started else False
+    if here and not fresh and _equipped(card, card["session"][:8]) and not _held(card):
         short = _short(claude(card, "--resume", card["session"], "--bg", text))
         if short != card["session"][:8]:  # copied after all, so without any options
             claude(card, "stop", short)
@@ -305,6 +340,7 @@ def turn(card, text) -> dict:
     began = time.monotonic()
     try:
         _settle(card)
+        (config.card_dir(card["id"]) / NEWS).unlink(missing_ok=True)  # the message that starts this turn says it
         since = datetime.now(timezone.utc).isoformat(timespec="milliseconds")[:23]
         card, at = _launch(card, text)
     except (Refused, OSError, ValueError, subprocess.SubprocessError) as error:

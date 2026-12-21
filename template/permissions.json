@@ -26,7 +26,7 @@
     ],
     "deny": [
       "Bash(*shipyard approve*)", "Bash(*shipyard move *)", "Bash(*shipyard ship *)", "Bash(*shipyard sendback*)",
-      "Bash(*shipyard close*)", "Bash(*shipyard _run*)", "Bash(*shipyard.db*)",
+      "Bash(*shipyard close*)", "Bash(*shipyard set *)", "Bash(*shipyard _run*)", "Bash(*shipyard.db*)",
       "Bash(*shipyard dashboard*)", "Bash(*shipyard service*)", "Bash(*:8900*)",
       "Edit(//{ROOT}/dashboard/**)", "Edit(//{ROOT}/tools/**)",
       "Edit(//{DATA}/shipyard.db)", "Write(//{DATA}/shipyard.db)",
@@ -43,6 +43,11 @@
     "PreToolUse": [
       {"matcher": "Bash", "hooks": [
         {"type": "command", "command": "python3 '/{ROOT}/core/cloud_guard.py' {CLOUD}", "timeout": 10}
+      ]}
+    ],
+    "PostToolUse": [
+      {"hooks": [
+        {"type": "command", "command": "test ! -f '/{DATA}/cards/{CARD}/news.txt' || python3 '/{ROOT}/core/news.py' '/{DATA}/cards/{CARD}/news.txt'", "timeout": 10}
       ]}
     ]
   }

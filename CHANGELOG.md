@@ -2,6 +2,9 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-21: Edit, on every card, shows what can change at its stage. Before it starts: every field, its space too, and it says what did not fit there. While its session plans or builds: most of them, such as the request, repos, a base, the story, the kind and the model. The session hears at its next step what changed, old and new, and no plan or result made for the card as it was is taken. From the result on: its title, as a label. A base or model that does not exist is refused, also in `shipyard set`.
+- 2026-12-21: A pull request that was opened for one base is aimed at the new one when the card's base changes, and commits of the old base can no longer go along.
+- 2026-12-21: When one button moves several repos and one of them conflicts, the card's session is told by itself, with the files, and sends all of them once it is resolved. The Dashboard says so too, where it only said "Done".
 - 2026-12-20: A card in several repos shows Merge to dev (and any other move) only for the repos it changed, plus one button for all of them that sends nothing unless none conflicts.
 - 2026-12-20: A finished card's sessions come off Claude Code's list once its worktree is gone, so the app stops showing them as offline. Their conversations are kept.
 - 2026-12-20: One builder at a time. A builder claims before changing Shipyard and checks before going live, a second one is refused, and the liaison passes requests to the builder at work instead of starting another.

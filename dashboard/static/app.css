@@ -203,6 +203,10 @@ dialog form{display:flex;flex-direction:column;gap:12px}dialog h2{font-size:15px
 dialog label{display:flex;flex-direction:column;gap:4px;color:var(--t2)}dialog label.check{flex-direction:row;align-items:center;gap:8px;color:var(--t1)}dialog .search{flex:none;width:100%}
 #toast{position:fixed;z-index:20;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;max-width:min(560px,calc(100vw - 32px));padding:11px 18px;border-radius:12px;background:var(--t1);color:var(--bg);font-weight:500;box-shadow:var(--sh2);transition:opacity .2s,transform .2s var(--ease)}#toast.show{opacity:1;transform:translate(-50%,0)}#toast.red{background:var(--red);color:var(--bg)}
 
+/* the Edit form */
+.nc fieldset>*{flex:none}.nc.edit header h2{display:block!important}.nc fieldset{border:0;padding:0;margin:0;min-width:0;display:contents}.nc fieldset:disabled .chip,.nc fieldset:disabled .sw,.chip:has(:disabled){opacity:.55;cursor:default}
+.flags{border:1px solid var(--y34);border-radius:12px;background:var(--y06);padding:12px 16px;display:flex;flex-direction:column;gap:4px}
+
 /* the New card form */
 dialog.wide2{width:min(620px,calc(100vw - 32px));max-height:min(860px,calc(100dvh - 32px));padding:0;overflow:hidden}
 .nc{gap:0!important;max-height:inherit}.nc h3{font-size:13px;font-weight:600;margin-bottom:8px}.nc h3 .t3{font-weight:400;margin-left:4px}.nc label{color:var(--t1)}
