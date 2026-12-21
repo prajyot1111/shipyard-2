@@ -17,8 +17,8 @@ Everything happens on the computer that has their repos and stays on: a Mac, Lin
 (`systemd=true` under `[boot]` in `/etc/wsl.conf`). You need that connection for any work on their computer, so check it
 yourself before anything else, and set it up if it is missing.
 
-**First ASK**, before anything is installed: are your repos on Bitbucket Cloud, and do you pay for Claude (Pro, Max, Team or
-Enterprise)? With repos only on GitHub, say it will not work yet, and stop. On Team and Enterprise an owner must have
+**First ASK**, before anything is installed: are your repos on Bitbucket Cloud or GitHub, and do you pay for Claude (Pro, Max, Team or
+Enterprise)? With repos on neither, say it will not work yet, and stop. On Team and Enterprise an owner must have
 allowed Remote Control.
 
 **Then check the connection.** Look at which computers and folders you can reach, and which sessions run there. If you can run a command
@@ -85,7 +85,7 @@ npx playwright install chromium     # on Linux it may also need: npx playwright 
 **ASK** only for the rest:
 
 - **Where it is on this computer**: the full path. Not here yet: ask for its address and where to put it, then clone it.
-  Moved or more than one clone: ask which one they work in. The path must open, and its `origin` must be on Bitbucket.
+  Moved or more than one clone: ask which one they work in. The path must open, and its `origin` must be on Bitbucket or GitHub (`host`).
 - **What to call it**: a short name for cards and buttons, such as `api`.
 - **Its usual branch, and how its full tests run.** Try the test command once and say how long it takes.
 - **Anything it needs to run**: files git ignores, such as `.env`, or a script of theirs that makes a working copy
@@ -138,7 +138,8 @@ model = "opus"
 [spaces.work.repos.myrepo]
 path = "~/code/myrepo"        # an existing clone with an origin
 base = "main"                 # the branch pull requests target
-host = "bitbucket"
+host = "bitbucket"            # or "github". On a private GitHub repo with a free plan, add drafts = false:
+                              # there are no drafts there, so the pull request opens when the result is approved
 test = "npm test"             # the repo's full test command
 together = ["myweb"]          # another repo here that often changes with it; leave it out when there is none
 
@@ -164,7 +165,7 @@ cd ~/shipyard-2 && ~/.local/bin/python3 ./shipyard permissions
 ```
 
 It lists what only they can give, then takes them through it: trust in each repo's folder (Claude Code starts no
-background session without it), and a Bitbucket token, typed where no chat sees it. `./shipyard permissions --list` shows you
+background session without it), and a token for each code host in use (Bitbucket, GitHub), typed where no chat sees it. `./shipyard permissions --list` shows you
 what is left. A session is refused the command itself: their yes is theirs.
 
 Done when the list is empty.

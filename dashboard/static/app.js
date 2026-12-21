@@ -552,7 +552,7 @@ function ciPage(pulls, main, side) {
   side.innerHTML = '<button type="button" class="btn" data-do="reread">Read it again</button>';
 }
 function checks(pr) {
-  const tone = { passed: 'g', failed: 'r', running: 'c' }[pr.ci.state] || '', words = { passed: 'All checks passed on the last push.', failed: 'A check failed on the last push.', running: 'Checks are running on the last push.', none: 'No checks have run on the last push.' }[pr.ci.state];
+  const tone = { passed: 'g', failed: 'r', running: 'c' }[pr.ci.state] || '', words = { passed: 'All checks passed on the last push.', failed: 'A check failed on the last push.', running: 'Checks are running on the last push.', none: 'No checks have run on the last push.', unread: 'The checks on the last push could not all be read.' }[pr.ci.state];
   return `<div class="item"><span class="spill ${tone}">${esc(pr.ci.state === 'none' ? 'not run' : pr.ci.state)}</span><p>${words}</p>${pr.ci.name ? `<p>${/^https:/.test(pr.ci.url || '') ? `<a target="_blank" rel="noopener noreferrer" href="${esc(pr.ci.url)}">${esc(pr.ci.name)} ↗</a>` : esc(pr.ci.name)}</p>` : ''}<p class="mono t3 small">commit ${esc((pr.head || '').slice(0, 10))} · ${esc(pr.state)}${pr.draft ? ', draft' : ''}</p></div>`;
 }
 
