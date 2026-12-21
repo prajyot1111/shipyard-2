@@ -2,6 +2,9 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-21: The liaison does any long job that only reads, such as a review or finding out why something happened, in a background subagent, one for each job, so it can always answer you.
+- 2026-12-21: Repos on GitHub work: `host = "github"`, with a token that `./shipyard permissions` asks for. Where a repo has no draft pull requests, `drafts = false` opens the pull request only when you approve the result.
+- 2026-12-21: With several types of card on the board, a personal or research card wears its type as a badge.
 - 2026-12-21: Edit, on every card, shows what can change at its stage. Before it starts: every field, its space too, and it says what did not fit there. While its session plans or builds: most of them, such as the request, repos, a base, the story, the kind and the model. The session hears at its next step what changed, old and new, and no plan or result made for the card as it was is taken. From the result on: its title, as a label. A base or model that does not exist is refused, also in `shipyard set`.
 - 2026-12-21: A pull request that was opened for one base is aimed at the new one when the card's base changes, and commits of the old base can no longer go along.
 - 2026-12-21: When one button moves several repos and one of them conflicts, the card's session is told by itself, with the files, and sends all of them once it is resolved. The Dashboard says so too, where it only said "Done".
