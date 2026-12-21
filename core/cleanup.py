@@ -23,6 +23,10 @@ def _merged(card) -> str | None:
     return (look["head"] or card["pr"].get("pushed") or "?") if look["state"] == "merged" else None
 
 
+def in_use(one) -> str | None:
+    return _in_use(one, Path(one["worktree"]).resolve(), config.repo(one["space"], one["repo"]))
+
+
 def _in_use(card, tree, repo) -> str | None:
     """Why this worktree cannot go yet: someone is in it, or it is the one being served."""
     active = repo.get("active")
@@ -81,9 +85,7 @@ def _tidy(card) -> str | None:
                                    capture_output=True).returncode
             if extra:
                 return _kept(card, "it has commits that were not in the merged pull request")
-        for command in repo.get("before_remove", []):  # a preview still serving this worktree, say
-            subprocess.run([*command, str(tree)], capture_output=True, timeout=120)
-        work.git(repo["path"], "worktree", "remove", str(tree))
+        take_down(repo, tree)
     work.git(repo["path"], "worktree", "prune")
     gone = f"removed the worktree {tree}"
     if merged and work.git(repo["path"], "branch", "--list", card["branch"]):
@@ -92,6 +94,13 @@ def _tidy(card) -> str | None:
     store.put(card, worktree=None)
     store.note(card["id"], "shipyard", "tidied", gone)
     return gone
+
+
+def take_down(repo, tree):
+    """Remove a worktree. Git refuses one with files that were never committed."""
+    for command in repo.get("before_remove", []):  # a preview still serving this worktree, say
+        subprocess.run([*command, str(tree)], capture_output=True, timeout=120)
+    work.git(repo["path"], "worktree", "remove", str(tree))
 
 
 def _kept(card, why) -> str:

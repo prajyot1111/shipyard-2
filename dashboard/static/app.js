@@ -3,6 +3,7 @@ import { esc, inline } from './figures.js';
 import { read, draw, choices, fold, opened, prose, withNote } from './doc.js';
 import { split, pin, selecting } from './parts.js';
 import { newCard } from './newcard.js';
+import { editCard } from './editcard.js';
 
 const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
 const keep = { get: (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
@@ -11,7 +12,7 @@ const TABS = [['plan', 'Plan'], ['result', 'Result'], ['files', 'Files'], ['comm
 const TYPES = [['work', 'Work'], ['personal', 'Personal'], ['research', 'Research']];
 const ui = { types: keep.get('types', ['work', 'personal']), view: keep.get('view', 'board'), rview: keep.get('rview', 'list'), sort: 'queue', filter: 'all', q: '', done: false, menu: null, at: null, rsel: null };
 const lists = { ops: null, archive: null }; // what the board leaves out: read when opened, and again when its count changes
-let state = null, card = null, reviews = null, lost = false;
+let state = null, card = null, reviews = null, lost = false, form = null; // form: the open Edit form, told of each new state
 const busy = new Set(), extra = {}; // extra: files and pull request, by card
 
 // ---------- talking to the server ----------
@@ -132,6 +133,7 @@ const ICON = {
 // ---------- the frame ----------
 
 function paint() {
+  if (state) form?.see(state);
   const at = here(), light = document.documentElement.classList.contains('light');
   document.documentElement.classList.toggle('personal', at.screen === 'page' && card?.space === 'personal');
   if (!state) { put($('#body'), `<p class="empty">${lost ? `The Dashboard server is not answering: ${esc(lost)}` : 'Loading'}</p>`); return; }
@@ -255,6 +257,7 @@ function archive(at) {
 // ---------- one card ----------
 
 function status(c) {
+  if (c.starting) return 'Starting: making its branch and worktree';
   if (c.waits) return c.waits.line;
   if (todo(c) && c.state === 'inbox') return 'To do';
   if (c.running) return c.state === 'planning' ? 'Writing the plan' : c.state === 'shipping' ? 'Handling news on the pull request' : 'Building';
@@ -267,7 +270,8 @@ function actions(c) {
   const plan = c.plan && { label: 'Open plan', do: 'go', to: `/card/${c.id}/plan` }, result = c.result && { label: 'Open result', do: 'go', to: `/card/${c.id}/result` };
   const talk = c.session && c.state !== 'done' && { label: 'Message session', do: 'tell' }, back = { label: 'Send back', do: 'send-back' };
   let main = null, plain = [];
-  if (kind === 'plan') [main, plain] = [{ label: 'Approve plan', do: 'approve-plan' }, [back, plan]];
+  if (c.starting) plain = [{ label: 'Add a note', do: 'note' }];
+  else if (kind === 'plan') [main, plain] = [{ label: 'Approve plan', do: 'approve-plan' }, [back, plan]];
   else if (c.remarks && c.state === 'result_ready') [main, plain] = [{ label: 'Choose what to post', do: 'go', to: `/card/${c.id}/result` }, [back]];
   else if (kind === 'result') [main, plain] = [{ label: 'Approve result', do: 'approve-result' }, [back, result]];
   else if (kind === 'ship') [main, plain] = [{ label: 'Review and ship', do: 'go', to: `/card/${c.id}/comments` }, [talk, pr]];
@@ -321,10 +325,10 @@ function pane(c, back) {
   const a = actions(c), tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2', got = receipt(c);
   const doc = (what) => c[what] && `<div class="sec"><div class="lbl">${what}</div><a class="doclink" href="/card/${c.id}/${what}" data-link>${esc(c[what].title)}</a></div>`;
   const several = c.places.length > 1, at = several ? c.places.flatMap((p) => [['Repo', p.repo], ['Base', p.base], ['Branch', p.branch], ['Worktree', p.worktree]]) : [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch]];
-  const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
+  const facts = [['First title', c.first_title !== c.title && c.first_title], ...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
   const t = c.evidence.tests;
   return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane-${c.id}"><div class="phead">
-      <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
+      <div class="ptop"><h2>${esc(c.title)}</h2>${c.starting ? '' : '<button type="button" class="btn sm" data-do="edit">Edit</button>'}${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
       <div class="mono t3 small">${[c.id, c.story, c.column].filter(Boolean).map(esc).join(' · ')}</div>
       <div class="line ${tone}">${esc(status(c))}</div>
       ${c.running && c.live ? `<div class="live"><span class="mono ac">live</span> ${esc(c.live)}</div>` : ''}
@@ -558,7 +562,7 @@ async function run(id, action, body, says) {
   if (busy.has(id)) return;
   busy.add(id); ui.menu = null;
   toast(says.wait, '', true); paint();
-  try { await post(`/api/card/${id}/${action}`, body); toast(says.done); delete extra[id]; } catch (e) { toast(e.message, 'red'); }
+  try { const got = await post(`/api/card/${id}/${action}`, body); toast(got.said?.join(' ') || says.done); delete extra[id]; } catch (e) { toast(e.message, 'red'); }
   busy.delete(id); $('#body')._page = null;
   await refresh();
 }
@@ -623,6 +627,18 @@ const DO = {
     run(card.id, 'send-back', { words: (said || 'My notes are on the parts.') + (picks.length ? `\n\nMy picks so far:\n${picks.map(([k, v]) => `- ${k} = ${v}`).join('\n')}` : '') }, { wait: 'Sending it back', done: 'Sent back. The session is on it' });
   },
   'send-back': async () => { const id = card.id, got = await ask({ title: 'Send it back', fields: words('What should change?'), yes: 'Send back' }); if (got) run(id, 'send-back', got, { wait: 'Sending it back', done: 'Sent back. The session is on it' }); },
+  edit: async () => {
+    const id = card.id;
+    ui.menu = null;
+    let now;
+    try { now = await get(`/api/card/${id}/edit`); } catch (e) { return toast(e.message, 'red'); }
+    if ($('#ask').open) return;
+    form = editCard(id, state, now, { fit: (space) => get(`/api/card/${id}/edit${space ? `/${encodeURIComponent(space)}` : ''}`), save: (body) => post(`/api/card/${id}/edit`, body) });
+    const said = await form.done;
+    form = null;
+    if (said) toast(said.join(' ') || 'Saved');
+    refresh();
+  },
   tell: async () => { const id = card.id, asked = card.waits?.kind === 'question', got = await ask({ title: asked ? 'Answer' : 'Message the session', text: asked ? card.waits.line : '', fields: words('Your message'), yes: 'Send' }); if (got) run(id, 'tell', got, { wait: 'Sending', done: 'Sent' }); },
   part: (to) => onPart(document.getElementById(to), ''),
   'part-drop': (to) => partly('part-drop', { what: here().tab, n: Number(to) }, 'Removed'),

@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from core import checks, config, later, moves, parts, publish, remarks, session, store, watch, work
+from core import checks, config, edit, later, moves, parts, publish, remarks, session, store, watch, work
 from core.config import Refused
 
 from . import view
@@ -134,6 +134,7 @@ ACTIONS = {
     "start": lambda i, b: work.start(i, WHO), "approve-plan": approve_plan, "approve-result": approve_result, "post-review": post_review,
     "send-back": lambda i, b: publish.send_back(i, str(b.get("words") or ""), WHO), "tell": tell, "resume": resume, "ship": ship,
     "note": lambda i, b: store.note(i, WHO, "note", said(b)), "close": close,
+    "edit": lambda i, b: edit.change(i, b.get("fields") or {}, WHO, b.get("seen")),
     "move": lambda i, b: moves.start(i, str(b.get("key"))),
     "part-note": on_part(parts.note), "part-ask": on_part(parts.ask),
     "part-drop": lambda i, b: parts.drop(i, str(b.get("what")), b.get("n"), WHO),
@@ -166,8 +167,8 @@ def act(card_id, name, body):
             raise Refused("Something is already in progress on this card.")
         _busy.add(card_id)
     try:
-        ACTIONS[name](card_id, body)
-        return {"ok": True}
+        out = ACTIONS[name](card_id, body)
+        return {"ok": True, "said": out if name == "edit" else [out] if name == "move" else []}
     finally:
         with _guard:
             _busy.discard(card_id)
@@ -259,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._answer(lambda: view.card(card_id))
         if rest in ("files", "pull", "target"):
             return self._answer(lambda: getattr(view, rest)(card_id))
+        if form := re.fullmatch(r"edit(?:/([^/]+))?", rest):
+            return self._answer(lambda: edit.look(card_id, form.group(1)))
         frame = re.fullmatch(r"frame/(plan|result)/(\d+)", rest)
         if frame:
             return self._frame(card_id, frame.group(1), int(frame.group(2)))

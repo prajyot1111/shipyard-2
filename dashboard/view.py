@@ -6,7 +6,7 @@ import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 
-from core import backup, checks, config, flow, later, moves, parts, remarks, session, store, work
+from core import backup, checks, config, edit, flow, later, moves, parts, remarks, session, store, work
 from core.config import Refused
 
 QUIET_DAYS = 14
@@ -44,8 +44,10 @@ def brief(card) -> dict:
             "reviewed": bool(card["options"].get("review_pr") and card["state"] == "done" and store.events(card["id"], "posted"))}
     out |= {"column": store.STATES[card["state"]], "type": store.type_of(card), "running": running, "waits": waits(card),
             "attended": card["options"]["autonomy"] == "attended", "pr": next((one["pr"]["number"] for one in store.each(card) if one["pr"].get("number")), None),
-            "word": "", "tone": ""}
-    if out["waits"]:
+            "word": "", "tone": "", "starting": edit.starting(card)}
+    if out["starting"]:
+        out |= {"word": "starting", "tone": "work"}
+    elif out["waits"]:
         out |= {"word": out["waits"]["word"], "tone": "red" if out["waits"]["kind"] == "blocked" else "you"}
     elif running:
         out |= {"word": "working", "tone": "work"}
@@ -162,7 +164,7 @@ def card(card_id) -> dict:
     back = [{"what": e["data"].get("what"), "at": e["at"], "by": e["actor"], "said": e["text"]}
             for e in events if e["kind"] == "sent_back"]
     docs = {what: document(card_id, what) for what in ("plan", "result")}
-    out |= {"ask": row["ask"], "base": row["base"], "branch": row["branch"], "worktree": row["worktree"],
+    out |= {"first_title": store.first_title(row), "ask": row["ask"], "base": row["base"], "branch": row["branch"], "worktree": row["worktree"],
             "model": row["model"], "options": row["options"], "session": row["session"], "app": row["app"],
             "moves": [{"key": k, "label": m["label"], "does": flow.move(card_id, config.repo(row["space"], m["repos"][0] if row["more"] else row["repo"]), m, m.get("repos"))}
                       for k, m in moves.offered(row).items()], "pull": row["pr"],

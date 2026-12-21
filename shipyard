@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from core import backup, checks, cleanup, config, doorway, flow, later, liaison, moves, parts, permissions, publish, service, session, store, update, watch, work, builder  # noqa: E402
+from core import backup, checks, cleanup, config, doorway, edit, flow, later, liaison, moves, parts, permissions, publish, service, session, store, update, watch, work, builder  # noqa: E402
 from core.config import Refused  # noqa: E402
 
 
@@ -56,37 +56,13 @@ def file_card(a):
 
 
 def set_fields(a):
-    card = store.get(a.id)
-    if card["state"] not in ("inbox", "assigned") and [f.partition("=")[0] for f in a.fields] != ["short"]:
-        raise Refused(f"{a.id} has started. Send it a message instead: shipyard tell {a.id} \"...\"")
-    fields, options = {}, {**config.defaults(), **card["options"]}
-    for key, text in pairs(a.fields).items():
-        if key in options:
-            options[key] = value(text)
-        elif key in ("title", "ask", "repo", "model", "base", "branch"):
-            fields[key] = text
-        else:
-            raise Refused(f"There is no field {key}.")
-    if "repo" in fields:
-        (fields["repo"], base), *others = repos_of(fields["repo"]) or [(None, None)]
-        if not fields["repo"]:
+    given = pairs(a.fields)
+    if "repo" in given:
+        given["repos"] = [{"repo": key, "base": base} for key, base in repos_of(given.pop("repo"))]
+        if not given["repos"]:
             raise Refused("Name a repo: repo=<key>, or repo=<key>,<key>:<base>")
-        fields.setdefault("base", base or config.repo(card["space"], fields["repo"]).get("base", "main"))
-        fields["more"] = store.further(card["space"], fields["repo"], others, options["kind"])
-        made = {one["repo"]: one for one in store.each(card) if one["worktree"]}  # by a start that failed halfway
-        want = {fields["repo"]: fields, **{m["repo"]: m for m in fields["more"]}}
-        if lost := [k for k, one in made.items() if k not in want or want[k]["base"] != one["base"]]:
-            raise Refused(f"{a.id} has a worktree in {' and '.join(lost)} already. Keep {'it' if len(lost) == 1 else 'them'} with the same base, or close the card and file it again.")
-        for key, place in want.items() if made else []:
-            place |= {k: made[key][k] if key in made else None for k in ("branch", "worktree")}
-    elif fields.get("base", card["base"]) != card["base"] and card["worktree"]:
-        raise Refused(f"{a.id} has a worktree from {card['base']} already. Close it and file it again for another base.")
-    elif options["kind"] == "review" and card["more"]:
-        raise Refused("A review card is for one pull request, so it has one repo.")
-    store.check_options(options)
-    store.update(a.id, options=options, **fields)
-    store.note(a.id, actor(), "set", " ".join(a.fields))
-    work.write_brief(a.id)
+    if said := edit.change(a.id, given, actor()):
+        print("\n".join(said))
 
 
 def show(a):
@@ -133,11 +109,12 @@ def approve(a):
 
 def submit(a):
     if a.what == "plan":
-        card = publish.submit_plan(a.id)
+        card = publish.submit_plan(a.id, a.change)
     else:
-        card = publish.submit_result(a.id, a.no_code, a.elsewhere)
+        card = publish.submit_result(a.id, a.no_code, a.elsewhere, a.change)
     print(f"{a.id} is at {card['state']}."
-          + (" End your turn now." if card["state"] != "building" else " Carry on and build it."))
+          + (" The plan waits for approval, whatever your brief said. End your turn now." if card["state"] == "plan_ready"
+             else " End your turn now." if card["state"] != "building" else " Carry on and build it."))
 
 
 def run_test(a):
@@ -394,7 +371,7 @@ def main():
     s.add_argument("--attended", action="store_true", help="wait for approval of the plan")
     s.add_argument("--option", action="append", metavar="KEY=VALUE")
     s.add_argument("--old-id", help="the old app's card this replaces")
-    add("set", set_fields, "change a card that has not started").add_argument("fields", nargs="+")
+    add("set", set_fields, "change a card: key=value. Every field before it starts, most while it plans or builds, its title and short name always").add_argument("fields", nargs="+")
     add("show", show, "one card").add_argument("--events", type=int, default=12)
     add("list", list_cards, "all open cards", card=False).add_argument("--all", action="store_true")
     add("start", lambda a: work.start(a.id, actor()), "start a card")
@@ -424,6 +401,7 @@ def main():
     s.add_argument("--space", help="the first one if not given")
     s = add("submit", submit, "session: hand over a plan or result")
     s.add_argument("what", choices=["plan", "result"])
+    s.add_argument("--change", type=int, metavar="N", help="when the card was changed while you worked: the newest change your work fits")
     s.add_argument("--no-code")
     s.add_argument("--elsewhere")
     s = add("test", run_test, "session: run the full tests as evidence")

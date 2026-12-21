@@ -96,6 +96,19 @@ class SessionTest(unittest.TestCase):
     def starts(self):
         return [c for c in self.calls if "--bg" in c]
 
+    def test_a_new_model_or_repo_reaches_the_session_at_its_next_turn(self):
+        card_id = self.started()
+        session.turn(store.get(card_id), "begin")
+        store.amend(card_id, model="sonnet")
+        store.note(card_id, "person", "set", "model", relaunch=True)
+        self.next = NEW
+        session.turn(store.get(card_id), "more")
+        self.assertEqual(self.starts()[1][:4], ("--resume", OLD, "--bg", "more"), "the same conversation")
+        self.assertEqual(self.starts()[1][self.starts()[1].index("--model") + 1], "sonnet")
+        self.assertEqual(store.get(card_id)["session"], NEW)
+        session.turn(store.get(card_id), "again")
+        self.assertEqual(self.starts()[2], ("--resume", NEW, "--bg", "again"), "once is enough")
+
     def test_one_session_is_continued_and_a_lost_one_is_replaced_as_the_next_try(self):
         card_id = self.started()
         first = session.turn(store.get(card_id), "begin")
