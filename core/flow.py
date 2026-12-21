@@ -81,8 +81,8 @@ def move(card_id, repo, m, repos=None) -> str:
         said = (f"Copies {card_id}'s commits onto a branch from {m['to']} and opens a second pull request there, "
                 f"{'as a draft' if keeps_draft(repo) else 'ready for review'}. Its own pull request goes on as before.")
     if repos and len(repos) > 1:
-        said += (f" In {' and '.join(repos)} together, and only when none of them conflicts. If one does, nothing is sent, and that "
-                 "repo's own button has its session resolve it.")
+        said += (f" In {' and '.join(repos)} together, and only when none of them conflicts. If one does, the "
+                 "session is told and resolves it, and nothing is sent until then.")
     return said
 
 

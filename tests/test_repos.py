@@ -229,6 +229,13 @@ class ReposTest(unittest.TestCase):
         config.CONFIG.write_text(text)
         sh(self.repo, "git", "push", "-q", "origin", "HEAD:lab")
 
+    def theirs_on_web(self):
+        """Somebody else's change to the same line, on web's lab."""
+        sh(self.web, "git", "checkout", "-q", "--detach", "origin/lab")
+        (self.web / "page.txt").write_text("theirs\n")
+        sh(self.web, "git", "commit", "-qam", "theirs")
+        sh(self.web, "git", "push", "-q", "origin", "HEAD:lab")
+
     def test_a_move_is_offered_only_for_a_repo_the_card_changed(self):
         self.lab_in_both()
         card_id = self.handed_over("web")
@@ -242,12 +249,9 @@ class ReposTest(unittest.TestCase):
         self.assertEqual(offered["*/lab"]["label"], "Try it (both)")
         self.assertIn("only when none of them conflicts", view.card(card_id)["moves"][2]["does"])
         # Someone else changed the same line on web's lab: nothing goes to either.
-        sh(self.web, "git", "checkout", "-q", "--detach", "origin/lab")
-        (self.web / "page.txt").write_text("theirs\n")
-        sh(self.web, "git", "commit", "-qam", "theirs")
-        sh(self.web, "git", "push", "-q", "origin", "HEAD:lab")
+        self.theirs_on_web()
         said = moves.start(card_id, "*/lab")
-        self.assertIn("nothing was sent, because web conflicts", said)
+        self.assertIn("nothing was sent yet, because web conflicts", said)
         sh(self.repo, "git", "fetch", "-q")
         self.assertEqual(work.git(self.repo, "show", "origin/lab:a.txt"), "one", "app was not sent either")
         with self.assertRaisesRegex(Refused, "no open approval"):
@@ -268,6 +272,42 @@ class ReposTest(unittest.TestCase):
             moves.start(card_id, "*/lab")
         sh(self.web, "git", "fetch", "-q")
         self.assertEqual(work.git(self.web, "show", "origin/lab:page.txt"), "one")
+
+    def test_a_conflict_under_the_one_button_goes_to_the_session_which_sends_both(self):
+        self.lab_in_both()
+        card_id = self.handed_over()
+        self.theirs_on_web()
+        labs = {repo: work.git(repo, "ls-remote", "origin", "refs/heads/lab") for repo in (self.repo, self.web)}
+        self.woken.clear()
+        said = moves.start(card_id, "*/lab")
+        self.assertEqual(self.woken, [card_id], "the session is told by itself")
+        told, tree = session.pending(card_id)[-1]["text"], config.card_dir(card_id) / "move-web-lab"
+        for words in ("In web: page.txt", str(tree), f"shipyard moved {card_id} '*/lab'"):
+            self.assertIn(words, told)
+        self.assertIn("page.txt", said)
+        self.assertIn("page.txt", store.events(card_id, "move_conflict")[-1]["text"])
+        with self.assertRaisesRegex(Refused, "unfinished"):
+            moves.send(card_id, "*/lab")
+        with self.assertRaisesRegex(Refused, "no open approval"):
+            moves.send(card_id, "app/lab")  # one alone was not what they pressed
+        self.assertEqual({r: work.git(r, "ls-remote", "origin", "refs/heads/lab") for r in labs}, labs, "nothing went out yet")
+        (tree / "page.txt").write_text("both\n")
+        sh(tree, "git", "commit", "-qam", "merged")
+        moves.send(card_id, "*/lab")
+        for repo, before in labs.items():
+            self.assertNotEqual(work.git(repo, "ls-remote", "origin", "refs/heads/lab"), before)
+        with self.assertRaisesRegex(Refused, "no open approval"):
+            moves.send(card_id, "*/lab")
+
+    def test_a_repo_that_has_it_all_does_not_hold_up_the_other(self):
+        self.lab_in_both()
+        config.CONFIG.write_text(config.CONFIG.read_text().replace('how = "merge"', 'how = "pick"'))
+        card_id = self.handed_over()
+        web = store.each(store.get(card_id))[1]
+        sh(web["worktree"], "git", "push", "-q", "origin", "HEAD:lab")
+        said = moves.start(card_id, "*/lab")
+        self.assertIn("web: Everything is on lab already", said)
+        self.assertIn("sent 1 commits to lab", said)
 
     def test_a_merged_card_tidies_both_worktrees_and_keeps_one_with_lost_work(self):
         card_id = self.handed_over()

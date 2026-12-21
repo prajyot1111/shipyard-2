@@ -19,7 +19,7 @@ class BuilderTest(unittest.TestCase):
 
     def other(self):
         """Another Claude Code session, still running. A stand-in process whose command says claude."""
-        run = subprocess.Popen(["/bin/sh", "-c", "exec -a claude-other sleep 60"])
+        run = subprocess.Popen(["bash", "-c", "exec -a claude-other sleep 60"])  # bash: a plain sh (dash) has no exec -a
         self.addCleanup(run.kill)
         time.sleep(0.1)
         return run.pid
