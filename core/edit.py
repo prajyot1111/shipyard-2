@@ -113,16 +113,6 @@ def _branch_there(space, repo, base) -> bool:
     return done.returncode == 0
 
 
-def _cards_there(card, key, text) -> None:
-    named = re.findall(r"s-\d+", text)
-    if text and not named:
-        raise Refused(f"{key} names cards by id, such as s-4, not: {text}")
-    for other in named:
-        if other == card["id"]:
-            raise Refused(f"{card['id']} cannot name itself under {key}.")
-        store.get(other)
-
-
 # --- another space ---
 
 def _fit(card, space) -> tuple[dict, dict]:
@@ -183,7 +173,8 @@ def _fit(card, space) -> tuple[dict, dict]:
             notes["story"] = " ".join(said)
     if out["stack"]:
         below = work.before(card)
-        if not below or not {r["repo"] for r in kept} & {p["repo"] for p in store.each(store.get(below[0]))}:
+        parent = work.there(below[0]) if below else None
+        if not parent or not {r["repo"] for r in kept} & {p["repo"] for p in store.each(parent)}:
             out["stack"] = False
             notes["stack"] = "It no longer builds on another card's branch: they share no repo now."
     return out, notes
@@ -292,7 +283,7 @@ def _check_words(card, now, new, changed):
         raise Refused("review_pr is a pull request's number.")
     for key in ("after", "pair"):
         if key in changed:
-            _cards_there(card, key, new[key])
+            store.named(key, new[key], card["id"])
     if "story" in changed and new["story"] not in ("create", "none"):
         if not re.search(r"\d", new["story"]):
             raise Refused(f"story is create, none, or the id of a story, not: {new['story'] or 'nothing'}")

@@ -267,6 +267,15 @@ class CardTest(unittest.TestCase):
         publish.approve_plan(card_id)
         self.assertTrue(session.cloud_changes_approved(store.get(card_id)))
 
+    def test_no_spelling_of_gh_lets_a_card_session_act_on_a_pull_request(self):
+        for command in ("gh pr merge 5", "gh pr -R o/r merge 5 --squash", "gh -R o/r pr merge 5", "gh --repo=o/r pr ready 5", "gh pr --repo o/r review 5 --approve",
+                        "gh  pr   close 5", "cd x && /opt/homebrew/bin/gh pr -R o/r comment 5 -b hi", "X=1 gh pr \\\n  merge 5", "env gh pr edit 5", "gh api -X PUT repos/o/r/pulls/5/merge",
+                        "gh -R o/r api x", 'bash -c "gh pr -R o/r merge 5"', "gh pr reopen 5", "gh pr update-branch 5"):
+            self.assertIn("gh was refused", cloud_guard.refusal(command) or "", command)
+            self.assertIsNotNone(cloud_guard.refusal(command, changes_approved=True), command)
+        for command in ("gh pr view 5 --json reviews,comments", "gh pr -R o/r diff 5", "gh -R o/r pr list --search merge", "gh pr checks 5", "gh run view 7 --log", "git log --grep 'high pr merge'"):
+            self.assertIsNone(cloud_guard.refusal(command), command)
+
     def test_undelivered_message_survives_a_session_error(self):
         card_id = self.started()
         with mock.patch.object(session, "turn", return_value={"is_error": True, "result": "Please log in"}):

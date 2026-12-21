@@ -7,6 +7,7 @@ records progress, so nothing can disagree with it.
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -165,6 +166,18 @@ def names(card) -> str:
     return " + ".join(c["repo"] for c in each(card) if c["repo"])
 
 
+def named(key, text, own=None) -> list[str]:
+    """The cards an option such as `after` names by id. Refuses one that is not there: the card would wait for it for good."""
+    ids = re.findall(r"s-\d+", str(text or ""))
+    if text and not ids:
+        raise Refused(f"{key} names cards by id, such as s-4, not: {text}")
+    for one in ids:
+        if one == own:
+            raise Refused(f"{own} cannot name itself under {key}.")
+        get(one)
+    return ids
+
+
 def create(space, title, ask, repo=None, options=None, model=None, base=None, old_id=None,
            actor="duet", others=()) -> dict:
     """File a card in the inbox, with the template's defaults filled in. `others` are its repos after the
@@ -175,6 +188,8 @@ def create(space, title, ask, repo=None, options=None, model=None, base=None, ol
     merged = {**config.defaults(), **spec.get("defaults", {}), **(options or {})}
     check_options(merged)
     more = further(space, repo, others, merged["kind"])
+    for key in ("after", "pair"):
+        named(key, merged[key])
     with db() as con:
         cur = con.execute(
             "INSERT INTO cards(space,repo,title,ask,options,model,base,old_id,created,updated,more) "

@@ -139,6 +139,28 @@ class MovesTest(unittest.TestCase):
         self.assertEqual([(a["id"], a["column"], a["ready"]) for a in seen["after"]], [(first, store.STATES["planning"], False)])
         self.assertEqual(view.card(first)["after"], [])
 
+    def test_a_card_that_waits_for_one_that_is_not_there_says_so_and_breaks_nothing(self):
+        from dashboard import view
+        first = self.started()
+        for state in ("inbox", "assigned"):
+            card = store.create("work", "Next thing", "do it", "app", {"after": first})["id"]
+            store.amend(card, {"after": f"{first}, s-99"})  # from before this was refused
+            if state == "assigned":
+                store.move(card, "assigned", "person")
+                self.assertEqual(work.start(card)["state"], "assigned", "it waits, and is not tried and failed every time")
+            shown = next(c for c in view.state()["cards"] if c["id"] == card)
+            self.assertEqual(shown["word"], f"waits for {first}, s-99 (not found)")
+            self.assertEqual([(a["id"], a["column"]) for a in view.card(card)["after"]], [(first, "Planning"), ("s-99", "not found")])
+
+    def test_a_card_cannot_be_filed_to_wait_for_one_that_is_not_there(self):
+        before = len(store.cards())
+        for key in ("after", "pair"):
+            with self.assertRaisesRegex(Refused, "no card s-99"):
+                store.create("work", "Next", "do it", "app", {key: "s-99"})
+        with self.assertRaisesRegex(Refused, "names cards by id"):
+            store.create("work", "Next", "do it", "app", {"after": "the login one"})
+        self.assertEqual(len(store.cards()), before)
+
     def test_a_review_card_reads_someone_elses_branch_and_never_publishes(self):
         self.handed_over()
         card = self.second(kind="review", review_pr="1")
