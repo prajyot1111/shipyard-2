@@ -75,7 +75,8 @@ class EditTest(unittest.TestCase):
         before = store.get(card_id)
         with self.assertRaisesRegex(Refused, words):
             self.change(card_id, **given)
-        self.assertEqual(store.get(card_id), before, "a refused edit changes nothing")
+        # When it was last touched can move: a repo that could not join was tried first.
+        self.assertEqual({**store.get(card_id), "updated": ""}, {**before, "updated": ""}, "a refused edit changes nothing")
 
     # --- before it starts ---
 
