@@ -97,7 +97,8 @@ def _submit_result(card_id, no_code=None, elsewhere=None):
     checks.readable(card_id, "result")
     for one in checks.going(card):
         _push(one)
-        _draft(one)
+        if flow.has_drafts(config.repo(one["space"], one["repo"])):
+            _draft(one)
     _link(card_id)
     return store.move(card_id, "result_ready", "session", "result handed over", head=checks.ref(card))
 
@@ -191,7 +192,7 @@ def pr_body(card) -> str:
 def _link(card_id):
     """Each pull request of one change names the others. They are only known once all are open."""
     card = store.get(card_id)
-    for one in checks.going(card) if card["more"] else []:
+    for one in [c for c in checks.going(card) if c["pr"].get("number")] if card["more"] else []:
         host(one).set_body(one["pr"]["number"], pr_body(one))
 
 
@@ -204,9 +205,11 @@ def _draft(card):
         place.retarget(found["number"], card["base"])  # it may have been opened for another base
     else:
         title = named(card, config.repo(card["space"], card["repo"]), "pull_title", store.first_title(card))
-        found = place.open_draft(title, card["branch"],
-                                 card["base"], pr_body(card))
-        store.note(card["id"], "shipyard", "draft_opened", found["url"])
+        wait = flow.has_drafts(config.repo(card["space"], card["repo"]))
+        if not wait and not store.approval(card["id"], "result", checks.ref(store.get(card["id"]))) and store.get(card["id"])["state"] != "shipping":
+            raise Refused(f"{within(card)}This repo has no draft pull requests, so its pull request opens only once the result is approved.")
+        found = place.open_draft(title, card["branch"], card["base"], pr_body(card), draft=wait)
+        store.note(card["id"], "shipyard", "draft_opened" if wait else "pull_opened", found["url"])
     return store.put(card, pr=found)
 
 
@@ -314,7 +317,7 @@ def _publish(card_id, ref, waiting=()):
 
     steps = [(f"push the commits{within(one, ' to ', '')}", lambda one=one: _push(one)) for one in repos]
     steps += [(f"open the pull request in {one['repo']}", lambda one=one: _draft(one)) for one in repos  # a repo first changed by a fix
-              if card["more"] and not one["pr"].get("number")]
+              if not one["pr"].get("number")]
     steps += [(f"update the description{within(one, ' in ', '')}", lambda one=one: describe(one)) for one in repos]
     if not all(flow.keeps_draft(config.repo(one["space"], one["repo"])) for one in repos):
         steps += [("mark it ready", lambda: mark_ready(card_id)), ("move the story", story)]

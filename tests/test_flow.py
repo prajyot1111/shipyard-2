@@ -36,6 +36,29 @@ class FlowTest(unittest.TestCase):
         watch.once()
         self.assertIn("Waiting on reviewers", view.card(card_id)["does"]["shipping"])
 
+    def test_a_repo_without_drafts_opens_its_pull_request_only_on_approval(self):
+        self.set('drafts = false')
+        self.assertIn("No pull request yet", dict(flow.lines("work", "app"))["Result ready"])
+        card_id = self.handed_over()
+        card = store.get(card_id)
+        self.assertFalse((config.DATA / "filehost.json").exists())  # pushed, and nothing opened
+        self.assertEqual(publish._remote_head(card), card["pr"]["pushed"])
+        self.assertIn("Opens the pull request into trunk", view.card(card_id)["does"]["result"])
+        with self.assertRaisesRegex(config.Refused, "only once the result is approved"):
+            publish._draft(card)
+        publish.approve_result(card_id)
+        self.assertEqual((store.get(card_id)["state"], self.pr()["draft"]), ("shipping", False))
+        publish.mark_ready(card_id)  # again changes nothing
+        self.assertEqual(len(__import__("json").loads((config.DATA / "filehost.json").read_text())), 1)
+
+    def test_a_repo_without_drafts_says_what_approving_does_to_the_story_and_refuses_to_keep_a_draft(self):
+        self.set('drafts = false')
+        config.CONFIG.write_text(config.CONFIG.read_text() + '[spaces.work.story]\nkind = "shortcut"\nteam = "t"\nreview_state = "In review"\n')
+        self.assertIn("Opens the pull request into trunk, and moves sc-345 to In review.", dict(flow.lines("work", "app"))["Approve result"])
+        self.assertEqual(flow.problems("work", "app"), [])
+        self.set('after_approval = "draft"')
+        self.assertIn("cannot keep one as a draft", "; ".join(flow.problems("work", "app")))
+
     def pr_number(self, card_id):
         return store.get(card_id)["pr"]["number"]
 

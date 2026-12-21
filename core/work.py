@@ -24,10 +24,12 @@ def host(card):
     origin = git(repo["path"], "remote", "get-url", "origin")
     if repo.get("host") == "bitbucket":
         from integrations.bitbucket import Host
+    elif repo.get("host") == "github":
+        from integrations.github import Host
     elif repo.get("host") == "file":
         from integrations.filehost import Host
     else:
-        raise Refused(f"{card['repo']} has no code host Shipyard knows (bitbucket).")
+        raise Refused(f"{card['repo']} has no code host Shipyard knows (bitbucket or github).")
     return Host(origin)
 
 
@@ -271,8 +273,12 @@ def _worktree(card):
         start, branch = look["source"], f"review/{card_id}/pull-request-{pr}"
         card = store.put(card, base=look["into"])
         git(repo["path"], "fetch", "--quiet", "origin", card["base"])
+        if look.get("ref"):  # the host keeps the pull request's head under a name of its own: a fork's branch is not in origin
+            start = f"pull-request-{pr}/head"
+            git(repo["path"], "fetch", "--quiet", "origin", f"+{look['ref']}:refs/remotes/origin/{start}")
     base = f"origin/{start}"
-    git(repo["path"], "fetch", "--quiet", "origin", start)
+    if not (card["options"]["kind"] == "review" and pr and look.get("ref")):
+        git(repo["path"], "fetch", "--quiet", "origin", start)
     if repo.get("worktree"):
         done = subprocess.run([repo["worktree"], branch, base], capture_output=True, text=True,
                               env={**os.environ, "WT_SRC": repo["path"]}, cwd=repo["path"], timeout=600)

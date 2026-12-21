@@ -120,12 +120,24 @@ class MovesTest(unittest.TestCase):
         second = store.get(second["id"])
         self.assertEqual((second["base"], "stack_base" in second["options"]), ("trunk", False))
 
+    def test_a_review_card_reads_a_fork_even_when_its_branch_has_the_name_of_one_of_ours(self):
+        self.handed_over()
+        self.other("main", "ours\n")
+        (self.repo / "a.txt").write_text("from the fork\n")
+        sh(self.repo, "git", "commit", "-qam", "theirs")
+        sh(self.repo, "git", "push", "-q", "origin", "HEAD:refs/pull/1/head")  # where the host keeps the pull request's head
+        self.set_pr(branch="main", ref="refs/pull/1/head")
+        card = self.second(kind="review", review_pr="1")
+        self.assertEqual((Path(card["worktree"]) / "a.txt").read_text(), "from the fork\n")
+
     def test_a_review_card_reads_someone_elses_branch_and_never_publishes(self):
         self.handed_over()
         card = self.second(kind="review", review_pr="1")
         self.assertEqual((Path(card["worktree"]) / "a.txt").read_text(), "two\n")
         self.assertIn("Change and commit nothing", work.write_brief(card["id"]).read_text())
-        self.assertIn("Bash(*git commit*)", json.loads(session.settings(card).read_text())["permissions"]["deny"])
+        deny = json.loads(session.settings(card).read_text())["permissions"]["deny"]
+        for rule in ("Bash(*git commit*)", "Bash(*gh pr merge*)", "Bash(*gh pr ready*)", "Bash(*gh api*)", "mcp__github"):
+            self.assertIn(rule, deny)  # only the person approves and ships, whichever tool is signed in
         (config.card_dir(card["id"]) / "plan.md").write_text("# Plan\n")
         publish.submit_plan(card["id"])
         (config.card_dir(card["id"]) / "result.md").write_text("# Findings\n")

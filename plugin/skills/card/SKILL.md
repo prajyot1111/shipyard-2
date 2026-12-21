@@ -18,7 +18,7 @@ from another tool counts as their approval.
 | `shipyard submit <id> plan` | hand over `plan.md` |
 | `shipyard test <id>` | run the full tests of every repo you changed, and keep the output as evidence. `--repo <repo>`: only that one |
 | `shipyard review <id>` | make a review round; `--fixes` for a fix check |
-| `shipyard submit <id> result` | check everything, push, open the draft, hand over |
+| `shipyard submit <id> result` | check everything, push, open the draft, hand over. A repo with `drafts = false` gets no pull request yet: it opens when the person approves |
 | `shipyard ask <id> "<question>"` | stop for a decision only the person can make, then end your turn |
 | `shipyard answer <id> <number> "<answer>"` | answer a question the person asked on one part of a page |
 | `shipyard preview <id> plan` (or `result`) | draw the page to a picture in the card folder, and print drawing errors |
@@ -160,7 +160,8 @@ first repo's worktree and can work in the others by their full paths.
 - Commit in each worktree you change. A repo you leave alone gets no pull request, so change only what the work needs.
 - `test` runs the tests of every repo with commits. `review` makes one diff, its paths starting with the repo. Give the
   reviewer and verifier every worktree path.
-- `submit` opens a draft in each changed repo and links them to each other. Write `## Pull request: <repo>` in the result for each
+- `submit` opens a draft in each changed repo and links them to each other. A repo with `drafts = false` is only pushed, and its pull
+  request opens when the person approves the result. Write `## Pull request: <repo>` in the result for each
   repo, or one `## Pull request` for all. Say there which one has to merge first.
 - If one pull request is declined and the person wants the rest to go on, run `shipyard drop <id> <repo>`.
 - News says which `repo` it is from, and each entry in `replies.json` needs the same `repo`.

@@ -38,7 +38,7 @@ Claude work in that folder. After that your Claude does the setup, and you:
 If you use the first Shipyard, it asks which cards to bring over.
 
 **You need** a Mac or Linux computer that stays on while cards run (Windows through WSL, with a WSL window left open), a Claude subscription, and repos whose
-pull requests are on **Bitbucket Cloud**. GitHub is not supported yet. On a Team or Enterprise plan, an
+pull requests are on **Bitbucket Cloud** or **GitHub**. On a Team or Enterprise plan, an
 owner has to have allowed Remote Control. Claude checks for the rest (git, Claude Code, Node, Python) and asks before it installs anything.
 
 ## Who you talk to
@@ -69,7 +69,7 @@ It makes a pretend board in that folder and prints two lines to run. Nothing lea
 - The optional backup is encrypted on your computer before it leaves.
 - One card can change several repos: one plan and one approval, with tests and a linked pull request in each.
 - A review card reads someone else's pull request. You choose which of its comments are posted, edit them, and give the verdict.
-- Not built: GitHub pull requests, one review card for pull requests in two repos, sessions for personal cards, Windows without WSL.
+- Not built: one review card for pull requests in two repos, sessions for personal cards, Windows without WSL.
 
 ## Make it yours, and stay up to date
 
