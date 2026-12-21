@@ -321,7 +321,7 @@ function pane(c, back) {
   const a = actions(c), tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2', got = receipt(c);
   const doc = (what) => c[what] && `<div class="sec"><div class="lbl">${what}</div><a class="doclink" href="/card/${c.id}/${what}" data-link>${esc(c[what].title)}</a></div>`;
   const several = c.places.length > 1, at = several ? c.places.flatMap((p) => [['Repo', p.repo], ['Base', p.base], ['Branch', p.branch], ['Worktree', p.worktree]]) : [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch]];
-  const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
+  const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Waits for', (c.after || []).map((a) => `${a.id} (${a.column}${a.ready ? ', ready' : ''})`).join(', ')], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
   const t = c.evidence.tests;
   return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane-${c.id}"><div class="phead">
       <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>

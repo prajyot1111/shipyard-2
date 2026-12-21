@@ -120,6 +120,15 @@ class MovesTest(unittest.TestCase):
         second = store.get(second["id"])
         self.assertEqual((second["base"], "stack_base" in second["options"]), ("trunk", False))
 
+    def test_an_inbox_card_says_what_it_waits_for(self):
+        from dashboard import view
+        first = self.started()
+        card = store.create("work", "Next thing", "do it", "app", {"after": first})
+        seen = view.card(card["id"])
+        self.assertEqual((seen["state"], seen["word"]), ("inbox", f"waits for {first}"))
+        self.assertEqual([(a["id"], a["column"], a["ready"]) for a in seen["after"]], [(first, store.STATES["planning"], False)])
+        self.assertEqual(view.card(first)["after"], [])
+
     def test_a_review_card_reads_someone_elses_branch_and_never_publishes(self):
         self.handed_over()
         card = self.second(kind="review", review_pr="1")

@@ -49,7 +49,7 @@ def brief(card) -> dict:
         out |= {"word": out["waits"]["word"], "tone": "red" if out["waits"]["kind"] == "blocked" else "you"}
     elif running:
         out |= {"word": "working", "tone": "work"}
-    elif card["state"] == "assigned" and (after := work.waits_for(card)):
+    elif card["state"] in ("inbox", "assigned") and (after := work.waits_for(card)):
         out |= {"word": f"waits for {', '.join(after)}", "tone": ""}
     elif card["state"] in store.WORKING:
         out |= {"word": "not running", "tone": "amb"}
@@ -156,6 +156,8 @@ def card(card_id) -> dict:
     row = store.get(card_id)
     events = store.events(card_id)
     out = brief(row)
+    out["after"] = [{"id": i, "title": one["title"], "column": store.STATES[one["state"]], "ready": i not in work.waits_for(row)}
+                    for i in work.before(row) for one in [store.get(i)]] if row["state"] in ("inbox", "assigned") else []
     approvals = [{"what": e["data"].get("what"), "at": e["at"], "by": e["actor"], "said": e["text"],
                   "how": e["data"].get("by"), "picks": e["data"].get("picks") or {}, "ref": e["data"].get("ref")}
                  for e in events if e["kind"] == "approved"]
