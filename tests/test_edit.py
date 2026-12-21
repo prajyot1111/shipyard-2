@@ -299,6 +299,68 @@ class EditTest(unittest.TestCase):
             with mock.patch.object(publish.checks, "readable", lambda *a: self.change(card_id, autonomy=then)):
                 self.assertEqual(publish.submit_plan(card_id)["state"], ends)
 
+    # --- another request, while it plans ---
+
+    def plan(self, card_id, text):
+        (config.card_dir(card_id) / "plan.md").write_text(f"# Plan\n\n{text}\n")
+
+    def test_a_plan_for_the_old_request_is_never_taken(self):
+        for autonomy, ends in (("attended", "plan_ready"), ("autonomous", "building")):
+            with self.subTest(autonomy):
+                card_id = store.create("client", "Fix", "the old words", "app", {"autonomy": autonomy})["id"]
+                work.start(card_id)
+                self.plan(card_id, "for the old words")
+                lock = session.take(config.card_dir(card_id) / "session.lock")  # its session is in the middle of a turn
+                self.assertIn("middle of a turn", " ".join(self.change(card_id, ask="the new words")))
+                self.plan(card_id, "finished in that same turn, still for the old words")
+                with self.assertRaisesRegex(Refused, "(?s)not taken.*the new words.*--request 2"):
+                    publish.submit_plan(card_id)
+                with self.assertRaisesRegex(Refused, "still the one"):
+                    publish.submit_plan(card_id, 2)
+                self.assertEqual(store.get(card_id)["state"], "planning")
+                self.plan(card_id, "for the new words")
+                self.assertEqual(publish.submit_plan(card_id, 2)["state"], ends)
+                self.assertEqual([e for e in session.pending(card_id) if "request" in e["data"]], [], "it knows, so no late message about it")
+                lock.close()
+
+    def test_a_plan_that_waits_goes_back_and_cannot_be_approved(self):
+        card_id = self.started(autonomy="attended")
+        publish.submit_plan(card_id)
+        ref = self.call("GET", f"/api/card/{card_id}")[1]["plan"]["ref"]
+        self.woken.clear()
+        said = self.call("POST", f"/api/card/{card_id}/edit", {"fields": {"ask": "the new words"}})[1]["said"]
+        self.assertIn("sent back", " ".join(said))
+        self.assertEqual((store.get(card_id)["state"], self.woken), ("planning", [card_id]))
+        self.assertEqual(self.call("POST", f"/api/card/{card_id}/approve-plan", {"ref": ref})[0], 409)
+        self.assertIn("the new words", session.pending(card_id)[-1]["text"])
+        brief = (config.card_dir(card_id) / "brief.md").read_text()
+        self.assertTrue("> the new words" in brief and "--request 2" in brief and "please fix it" not in brief)
+        self.assertEqual(store.events(card_id, "asked_anew")[0]["data"]["was"], "please fix it")
+        self.plan(card_id, "for the new words")
+        publish.submit_plan(card_id, 2)
+        publish.send_back(card_id, "shorter", "person")
+        self.plan(card_id, "shorter")
+        self.assertEqual(publish.submit_plan(card_id)["state"], "plan_ready", "the number is asked for once")
+        publish.approve_plan(card_id)
+        self.refused("past its plan", card_id, ask="too late")
+
+    def test_only_the_newest_request_counts(self):
+        card_id = self.started(autonomy="attended")
+        self.change(card_id, ask="second")
+        self.change(card_id, ask="third")
+        self.assertEqual([e["data"]["request"] for e in session.pending(card_id) if "request" in e["data"]], [3])
+        self.plan(card_id, "for the second")
+        with self.assertRaisesRegex(Refused, "third"):
+            publish.submit_plan(card_id, 2)
+
+    def test_a_request_changed_in_the_middle_of_the_handover_still_counts(self):
+        card_id = self.started()
+        with mock.patch.object(publish.checks, "readable", lambda *a: self.change(card_id, ask="the new words")), self.assertRaisesRegex(Refused, "just now"):
+            publish.submit_plan(card_id)
+        self.assertEqual(store.get(card_id)["state"], "planning")
+        with self.assertRaisesRegex(Refused, "the new words"):
+            publish.submit_plan(card_id)
+
     def test_only_the_person_has_the_switch(self):
         card_id = self.started()
         with mock.patch.object(publish, "by_person", test_card_by_person), mock.patch.dict(os.environ, {"SHIPYARD_ACTOR": "liaison", "CLAUDECODE": "1"}):

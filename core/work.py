@@ -281,6 +281,9 @@ def write_brief(card_id) -> Path:
     o, folder = card["options"], config.card_dir(card_id)
     lines = [f"# {card_id}: {store.first_title(card)}", "", "## What was asked", "",
              textwrap.indent(card["ask"].strip(), "> ", lambda _: True), ""]
+    if (n := store.request(card_id)[0]) > 1:
+        lines += [f"This is request {n}. It replaced an earlier one while the card was being planned, so plan from these words only, and hand over "
+                  f"with `submit {card_id} plan --request {n}`.", ""]
     if o["guidance"]:
         lines += ["Also:", "", textwrap.indent(o["guidance"].strip(), "> ", lambda _: True), ""]
     if config.RULES.exists() and (own := config.RULES.read_text().strip()):

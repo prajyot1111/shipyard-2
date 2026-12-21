@@ -109,7 +109,7 @@ def approve(a):
 
 def submit(a):
     if a.what == "plan":
-        card = publish.submit_plan(a.id)
+        card = publish.submit_plan(a.id, a.request)
     else:
         card = publish.submit_result(a.id, a.no_code, a.elsewhere)
     print(f"{a.id} is at {card['state']}."
@@ -371,7 +371,7 @@ def main():
     s.add_argument("--attended", action="store_true", help="wait for approval of the plan")
     s.add_argument("--option", action="append", metavar="KEY=VALUE")
     s.add_argument("--old-id", help="the old app's card this replaces")
-    add("set", set_fields, "change a card that has not started: key=value, its space too. After that, its title and short name").add_argument("fields", nargs="+")
+    add("set", set_fields, "change a card that has not started: key=value, its space too. Until its plan is approved, its ask. Always its title and short name").add_argument("fields", nargs="+")
     add("show", show, "one card").add_argument("--events", type=int, default=12)
     add("list", list_cards, "all open cards", card=False).add_argument("--all", action="store_true")
     add("start", lambda a: work.start(a.id, actor()), "start a card")
@@ -401,6 +401,7 @@ def main():
     s.add_argument("--space", help="the first one if not given")
     s = add("submit", submit, "session: hand over a plan or result")
     s.add_argument("what", choices=["plan", "result"])
+    s.add_argument("--request", type=int, metavar="N", help="for a plan, when what was asked changed: the number of the request it is for")
     s.add_argument("--no-code")
     s.add_argument("--elsewhere")
     s = add("test", run_test, "session: run the full tests as evidence")

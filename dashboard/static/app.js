@@ -269,7 +269,7 @@ function actions(c) {
   const kind = c.waits?.kind, prs = c.places.filter((p) => /^https:/.test(p.pull.url || '')).map((p) => ({ label: c.places.length > 1 ? `Open PR (${p.repo})` : 'Open PR', do: 'open', to: p.pull.url })), pr = prs[0];
   const plan = c.plan && { label: 'Open plan', do: 'go', to: `/card/${c.id}/plan` }, result = c.result && { label: 'Open result', do: 'go', to: `/card/${c.id}/result` };
   const talk = c.session && c.state !== 'done' && { label: 'Message session', do: 'tell' }, back = { label: 'Send back', do: 'send-back' };
-  const edit = ['inbox', 'assigned'].includes(c.state) && !c.starting && { label: 'Edit', do: 'edit' }, rename = !['inbox', 'assigned'].includes(c.state) && { label: 'Change the title', do: 'rename' };
+  const edit = ['inbox', 'assigned'].includes(c.state) && !c.starting && { label: 'Edit', do: 'edit' }, rename = !['inbox', 'assigned'].includes(c.state) && { label: 'Change the title', do: 'rename' }, reask = ['planning', 'plan_ready'].includes(c.state) && { label: 'Change the request', do: 'reask' };
   let main = null, plain = [];
   if (c.starting) plain = [{ label: 'Add a note', do: 'note' }];
   else if (kind === 'plan') [main, plain] = [{ label: 'Approve plan', do: 'approve-plan' }, [back, plan]];
@@ -289,7 +289,7 @@ function actions(c) {
   plain = plain.filter(Boolean).slice(0, 2);
   const used = new Set([main, ...plain].filter(Boolean).map((b) => b.label));
   const more = [plan, result, ...prs, talk, c.pr && c.state !== 'done' && { label: c.places.length > 1 ? 'Check the PRs now' : 'Check the PR now', do: 'check' }, /^https:/.test(c.app || '') && { label: 'Open in the Claude app', do: 'open', to: c.app }, ...(c.moves || []).map((m) => ({ label: m.label, do: 'move', to: m.key })), c.session && { label: 'Copy the terminal command', do: 'copy', to: `claude attach ${c.session.slice(0, 8)}` },
-    edit, rename, { label: 'Add a note', do: 'note' }, c.state !== 'done' && { label: todo(c) ? 'Close without doing it' : 'Close without shipping', do: 'close' }].filter((b) => b && !used.has(b.label));
+    edit, reask, rename, { label: 'Add a note', do: 'note' }, c.state !== 'done' && { label: todo(c) ? 'Close without doing it' : 'Close without shipping', do: 'close' }].filter((b) => b && !used.has(b.label));
   return { main, plain, more };
 }
 
@@ -341,7 +341,7 @@ function pane(c, back) {
     ${doc('result') || ''}${doc('plan') || ''}
     ${c.pr ? `<div class="sec"><div class="lbl">Pull request${several ? 's' : ''}</div>${c.places.map(({ repo, pull }) => pull.number ? `<div>${several ? `${esc(repo)} ` : ''}#${pull.number}${pull.merged ? ', merged' : pull.dropped ? ', declined, and the card goes on without it' : pull.now ? `, checks ${esc(pull.now.ci === 'none' ? 'not run' : pull.now.ci)} ${ago(pull.now.at)} ago` : ''}</div>` : `<div class="t3">${esc(repo)}: not changed</div>`).join('')}<div class="t3 small">New comments and failing checks wake the session by themselves${state.loop ? '' : ' once the loop runs. It is off now'}. Replies wait for your Ship.</div></div>` : ''}
     ${t ? `<div class="sec"><div class="lbl">Checked</div><div class="t2">${esc((t.runs ? t.tail.join(', ') : t.tail?.at(-1))?.replace(/^=+ | =+$/g, '') || `tests ended with ${t.exit}`)}</div></div>` : ''}
-    <details class="fold" data-k="ask" ${['inbox', 'assigned'].includes(c.state) ? 'open' : ''}><summary><span class="lbl">What was asked</span></summary><div class="in pre">${esc(c.ask)}</div></details>
+    <details class="fold" data-k="ask" ${['inbox', 'assigned'].includes(c.state) ? 'open' : ''}><summary><span class="lbl">What was asked</span></summary><div class="in"><div class="pre">${esc(c.ask)}</div>${['planning', 'plan_ready'].includes(c.state) ? `<div class="acts">${btn({ label: 'Change the request', do: 'reask' })}</div>` : ''}</div></details>
     <details class="fold" data-k="facts"><summary><span class="lbl">Facts</span></summary><dl class="in facts">${facts.filter((f) => f[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details>
     <details class="fold" data-k="notes"><summary><span class="lbl">Notes · ${c.notes.length}</span></summary><div class="in">${c.notes.map((n) => `<p class="t2"><b>${esc(name(n.by))}</b>, ${when(n.at)}<br>${esc(n.text)}</p>`).join('') || '<p class="t3">None yet.</p>'}</div></details>
     <details class="fold" data-k="events"><summary><span class="lbl">Events · last ${c.events.length}</span></summary><div class="in">${[...c.events].reverse().map((e) => `<div class="ev"><span class="mono t3">${ago(e.at)}</span><span class="t2"><b>${esc(name(e.by))}</b> ${esc(e.kind.replaceAll('_', ' '))}${e.to ? ` to ${esc(e.to.replace('_', ' '))}` : ''}${e.text ? `: ${esc(e.text)}` : ''}</span></div>`).join('')}</div></details></aside>`;
@@ -642,6 +642,11 @@ const DO = {
     refresh();
   },
   rename: async () => { const id = card.id, got = await ask({ title: 'Change the title', text: 'Only the label changes. The branch, story and pull request keep their old names.', fields: `<input class="search" name="title" required aria-label="Title" value="${esc(card.title)}">`, yes: 'Save' }); if (got) run(id, 'edit', { fields: { title: got.title } }, { wait: 'Saving', done: 'Saved' }); },
+  reask: async () => {
+    const id = card.id, waits = card.state === 'plan_ready', now = card.ask;
+    const got = await ask({ title: 'Change the request', text: `${waits ? 'The plan that waits for you is sent back. ' : ''}The session plans again from the new words. A plan for the old ones is not taken.`, fields: `<textarea class="ta" name="ask" rows="8" required aria-label="What should get done?">${esc(now)}</textarea>`, yes: waits ? 'Save and send back' : 'Save' });
+    if (got && got.ask.trim() !== now.trim()) run(id, 'edit', { fields: { ask: got.ask } }, { wait: 'Saving', done: 'Saved' });
+  },
   'plan-switch': () => run(card.id, 'edit', { fields: { autonomy: card.attended ? 'autonomous' : 'attended' } }, { wait: 'Saving', done: 'Saved' }),
   tell: async () => { const id = card.id, asked = card.waits?.kind === 'question', got = await ask({ title: asked ? 'Answer' : 'Message the session', text: asked ? card.waits.line : '', fields: words('Your message'), yes: 'Send' }); if (got) run(id, 'tell', got, { wait: 'Sending', done: 'Sent' }); },
   part: (to) => onPart(document.getElementById(to), ''),

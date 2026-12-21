@@ -71,8 +71,14 @@ def pending(card_id) -> list[dict]:
     return [e for e in store.events(card_id, "message") if e["id"] not in seen]
 
 
-def wake(card_id, text, actor):
-    store.note(card_id, actor, "message", text)
+def settled(card_id, key):
+    """Messages marked with `key` need no delivery any more: the session has their words another way, or newer ones replace them."""
+    if ids := [e["id"] for e in pending(card_id) if key in e["data"]]:
+        store.note(card_id, "shipyard", "delivered", ids=ids)
+
+
+def wake(card_id, text, actor, **data):
+    store.note(card_id, actor, "message", text, **data)
     store.update(card_id, needs=None)
     ensure(card_id)
 

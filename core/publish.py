@@ -33,15 +33,37 @@ def by_person(what, liaison=False, instead=None):
 
 # --- the session's side ---
 
-def submit_plan(card_id):
+def submit_plan(card_id, request=None):
     card = store.get(card_id)
     ref = store.plan_hash(card_id)
     if card["state"] == "plan_ready":
         return card
     if card["state"] == "planning":
+        _for_this_request(card, ref, request)
         checks.readable(card_id, "plan")
-    # Decided as it moves, so an approval switched on at the last moment still counts.
-    return store.move(card_id, lambda now: "plan_ready" if now["options"]["autonomy"] == "attended" else "building", "session", "plan written", expect="planning", plan=ref)
+
+    def to(now):  # decided as it moves, so what the person changed at the last moment still counts
+        if now["ask"] != card["ask"]:
+            raise Refused(f"The request changed just now. Run this again: shipyard submit {card_id} plan")
+        return "plan_ready" if now["options"]["autonomy"] == "attended" else "building"
+    card = store.move(card_id, to, "session", "plan written", expect="planning", plan=ref)
+    session.settled(card_id, "request")
+    return card
+
+
+def _for_this_request(card, ref, request):
+    """Refuse a plan written for an earlier request. A message about a new one waits for the end of the session's turn, so the
+    session may not know of it: only the new request's number shows that it does, and this refusal tells it."""
+    n, change = store.request(card["id"])
+    if not change or any(e["id"] > change["id"] and e["data"]["from"] == "planning" for e in store.events(card["id"], "state")):
+        return
+    again = f"shipyard submit {card['id']} plan --request {n}"
+    if request != n:
+        store.note(card["id"], "shipyard", "old_request", f"A plan for an earlier request was not taken. The session has request {n} now", plan=ref)
+        raise Refused(f"What was asked changed while you planned, so this plan was not taken. The new request:\n\n{card['ask']}\n\n"
+                      f"Plan again from these words, not the earlier ones. Say at the top of plan.md what that changed, or that it changed nothing. Then: {again}")
+    if ref in {change["data"]["plan"], *(e["data"]["plan"] for e in store.events(card["id"], "old_request") if e["id"] > change["id"])}:
+        raise Refused(f"plan.md is still the one written for the earlier request. Work the new one in, or say at its top that it changes nothing. Then: {again}")
 
 
 def submit_result(card_id, no_code=None, elsewhere=None):

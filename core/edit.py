@@ -1,7 +1,8 @@
 """Changing a card after it was filed. The Dashboard and `shipyard set` both come through here, so both refuse the same things.
 
 Before a card starts, every field can change, its space too. Afterwards only its title and its session's short name can, as
-labels, and while it plans the person can say whether the plan waits for them. A start and an edit take the same lock, and
+labels. Until its plan is approved the request can change too: the plan then starts over from the new words. And while it plans
+the person can say whether the plan waits for them. A start and an edit take the same lock, and
 what is slow (asking a repo or Claude Code whether a name exists) is done before taking it. A start that failed halfway has
 left a story, branch or worktree behind: what those were made from stays as it is.
 """
@@ -292,10 +293,12 @@ def _after_start(card, given, actor) -> list[str]:
     given = {k: v for k, v in given.items() if k == "base" or v != now[k]}
     if not given:
         return ["Nothing changed."]
-    if "autonomy" in given and set(given) <= {"title", "short", "autonomy"} and card["state"] != "planning":
+    if "autonomy" in given and set(given) <= {"title", "short", "autonomy", "ask"} and card["state"] != "planning":
         raise Refused(f"{card_id}'s plan already waits for {config.person()}: approve it, or send it back." if card["state"] == "plan_ready"
                       else f"{card_id} is past its plan, so there is nothing left to wait for.")
-    if not set(given) <= {"title", "short", "autonomy"}:
+    if "ask" in given and card["state"] not in ("planning", "plan_ready"):
+        raise Refused(f"{card_id} is past its plan, so its request stays. Send it a message instead: shipyard tell {card_id} \"...\"")
+    if not set(given) <= {"title", "short", "autonomy", "ask"}:
         raise Refused(f"{card_id} has started. Send it a message instead: shipyard tell {card_id} \"...\"")
     said = []
     if "autonomy" in given:
@@ -313,6 +316,27 @@ def _after_start(card, given, actor) -> list[str]:
     if "short" in given:
         store.amend(card_id, {"short": given["short"]})
         store.note(card_id, actor, "set", _words("short", now["short"], given["short"]), was={"short": now["short"]})
-    if "autonomy" in given:
+    if "ask" in given:
+        said.append(_ask_anew(card_id, given["ask"], actor))
+    elif "autonomy" in given:
         work.write_brief(card_id)
     return said
+
+
+def _ask_anew(card_id, ask, actor) -> str:
+    """A new request for a card that is being planned. The session hears it now, or at the latest when it hands its plan over."""
+    path = config.card_dir(card_id) / "plan.md"
+    waited = store.ask_anew(card_id, ask, actor, store.plan_hash(card_id) if path.exists() else None)
+    session.settled(card_id, "request")  # an earlier change it has not heard of yet
+    work.write_brief(card_id)
+    n, busy = store.request(card_id)[0], session.running(card_id)
+    try:
+        session.wake(card_id, f"What was asked changed. {'Your plan was sent back for it. ' if waited else ''}The new request:\n\n{ask}\n\n"
+                              "Plan again from these words, not the earlier ones: your brief has them too. Say at the top of plan.md what that "
+                              f"changed, or that it changed nothing. Then hand it over with `shipyard submit {card_id} plan --request {n}`.", actor, request=n)
+    except Refused as error:  # the change stands: only waking the session failed
+        store.update(card_id, needs=str(error))
+        return f"The request changed, but its session could not be woken: {error}"
+    return ("The plan that waited was sent back. " if waited else "") + (
+        "The session is in the middle of a turn. It hears the new request when that ends or when it hands over its plan, and no plan for the old one is taken."
+        if busy else "The session plans again from the new request.")

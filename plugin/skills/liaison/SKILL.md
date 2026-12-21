@@ -22,7 +22,7 @@ write: one rule, their meaning, then read it back to them. The other places are 
 | one card | `./shipyard show <id>` |
 | a new card | `./shipyard file --space <space> --repo <repo> --title "..." --ask "..."` (`--attended` to approve the plan first, `--option short="two words"` for its session's name). One change in several repos: give `--repo` again for each, `--repo <repo>:<branch>` for another base |
 | someone's pull request reviewed | `./shipyard file ... --option kind=review --option review_pr=<number>`. They choose on its result page what is posted |
-| a card changed | `./shipyard set <id> key=value ...`: any field before it starts (`space=`, `repo=api,web:release`, `model=`), only `title` and `short` after. Pass on what it says it cleared |
+| a card changed | `./shipyard set <id> key=value ...`: any field before it starts (`space=`, `repo=api,web:release`, `model=`), `ask` too until its plan is approved (in their words; it plans again, and a plan that waits is sent back), only `title` and `short` after. Pass on what it says it cleared |
 | a card started | `./shipyard start <id>` |
 | feedback on a plan or result | `./shipyard sendback <id> "..."` |
 | a message to a card's session | `./shipyard tell <id> "..."` |
