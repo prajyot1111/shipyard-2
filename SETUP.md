@@ -302,8 +302,11 @@ push). Syntax: `"Bash(make test:*)"`. Base denies stay. Changes apply to the nex
 
 ## Card options
 
-Set when filing (the Dashboard's form, or `--option key=value`), or before a card starts with
-`./shipyard set <id> key=value`. Defaults and meanings are in `template/card.toml`; a space can change
+Set when filing (the Dashboard's form, or `--option key=value`), or before a card starts with **Edit** on its panel or
+`./shipyard set <id> key=value`. Both change every field: also `title`, `ask`, `model`, `branch`, `repo=api,web:release`, `base` and
+`space`. In another space, what does not fit (repos, base, story) is cleared, and they say so. A branch or model that does not
+exist is refused. Once a card has started, only its title and `short` change, as labels: its branch, story and pull request keep
+their names. While it plans, the person can still switch on its panel whether the plan waits for them. Defaults and meanings are in `template/card.toml`; a space can change
 them under `[spaces.<name>.defaults]`. `bases` under a repo lists the base branches the form offers.
 
 **Several repos on one card.** Pick the first repo in New card and tick the others under "Also changes", or file with

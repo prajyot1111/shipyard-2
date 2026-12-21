@@ -35,6 +35,7 @@ def slug(text, most=40) -> str:
     return words if len(words) <= most else words[:most].rsplit("-", 1)[0]
 
 
+FAILED = "Could not start: "  # how a card says that its start failed
 NAMES = {"branch_name": "{kind}/{story}/{title}", "pull_title": "{kind}: {title} [{story}]"}
 
 
@@ -70,10 +71,14 @@ def start(card_id, actor="duet") -> dict:
     """Begin a card, unless someone is starting it right now: the loop and a person often try in
     the same minute, and two starts would make two stories."""
     store.get(card_id)
-    only_one = session.take(config.card_dir(card_id) / "start.lock")
+    path = config.card_dir(card_id) / "start.lock"
+    free = session.take(path)
+    only_one = free or session.take(path, patience=1)  # an edit, or a look, holds it for an instant
     if only_one is None:
         return store.get(card_id)
     try:
+        if not free and store.get(card_id)["state"] not in ("inbox", "assigned"):
+            return store.get(card_id)  # it was another start, and that one is done
         return _start(card_id, actor)
     finally:
         only_one.close()
@@ -98,7 +103,7 @@ def _start(card_id, actor) -> dict:
         _story(card_id)
         _worktrees(card_id)
     except Refused as error:
-        store.update(card_id, needs=f"Could not start: {error}")
+        store.update(card_id, needs=f"{FAILED}{error}")
         raise
     write_brief(card_id)
     card = store.move(card_id, "planning", actor)
@@ -143,7 +148,7 @@ def _stack(card_id):
             bases[one["repo"]] = one["base"]
             store.put(one, base=below[one["repo"]]["branch"])
     if bases:
-        store.update(card_id, options={**card["options"], "stack_base": bases})
+        store.amend(card_id, {"stack_base": bases})
 
 
 def stacked(card) -> dict:
@@ -154,6 +159,18 @@ def stacked(card) -> dict:
 
 def unstack(card_id) -> str | None:
     """Once the card below has merged, aim at the real base. Only a squashed merge needs a rebase."""
+    if store.get(card_id)["state"] not in ("inbox", "assigned"):
+        return _unstack(card_id)
+    only_one = session.take(config.card_dir(card_id) / "start.lock", patience=1)  # it may be starting, or being edited
+    if only_one is None:
+        return None
+    try:
+        return _unstack(card_id)
+    finally:
+        only_one.close()
+
+
+def _unstack(card_id) -> str | None:
     card = store.get(card_id)
     targets = stacked(card)
     parent = store.get(before(card)[0]) if targets else None
@@ -183,7 +200,7 @@ def unstack(card_id) -> str | None:
     for one in ones:  # only once every repo could be read: a failure above starts over
         store.put(one, base=targets[one["repo"]])
     rest = {k: base for k, base in stacked(card).items() if k not in targets}
-    store.update(card_id, options={**{k: v for k, v in card["options"].items() if k != "stack_base"}, **({"stack_base": rest} if rest else {})})
+    store.amend(card_id, {"stack_base": rest} if rest else {}, ("stack_base",))
     aims = " and ".join(dict.fromkeys(targets.values()))
     store.note(card_id, "shipyard", "unstacked", f"{parent['id']} merged, so it now aims at {aims}")
     if moved and card["state"] in (*store.WORKING, "result_ready", "shipping"):
@@ -212,7 +229,7 @@ def _story(card_id):
         store.update(card_id, story=f"sc-{number.group(1)}")
         return
     from integrations import shortcut
-    story = shortcut.create(settings, card["title"], card["options"]["kind"])
+    story = shortcut.create(settings, store.first_title(card), card["options"]["kind"])
     store.update(card_id, story=story)
     store.note(card_id, "shipyard", "story", f"Created {story}")
 
@@ -232,7 +249,7 @@ def _worktree(card):
         return
     card_id = card["id"]
     repo = config.repo(card["space"], card["repo"])
-    branch = card["branch"] or named(card, repo, "branch_name", slug(card["title"]))
+    branch = card["branch"] or named(card, repo, "branch_name", slug(store.first_title(card)))
     start, pr = card["base"], str(card["options"].get("review_pr") or "")
     if card["options"]["kind"] == "review" and pr:
         look = host(card).look(int(pr))
@@ -262,7 +279,7 @@ def write_brief(card_id) -> Path:
     card skill's job, and is not repeated here."""
     card = store.get(card_id)
     o, folder = card["options"], config.card_dir(card_id)
-    lines = [f"# {card_id}: {card['title']}", "", "## What was asked", "",
+    lines = [f"# {card_id}: {store.first_title(card)}", "", "## What was asked", "",
              textwrap.indent(card["ask"].strip(), "> ", lambda _: True), ""]
     if o["guidance"]:
         lines += ["Also:", "", textwrap.indent(o["guidance"].strip(), "> ", lambda _: True), ""]

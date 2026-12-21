@@ -209,7 +209,7 @@ def send(card_id, key) -> str:
         place = work.host(card)
         pr = place.find(branch)
         if not pr:
-            title = work.named(card, config.repo(card["space"], card["repo"]), "pull_title", card["title"])
+            title = work.named(card, config.repo(card["space"], card["repo"]), "pull_title", store.first_title(card))
             pr = place.open_draft(f"{title} ({move['to']})", branch, move["to"],
                                   f"The same change as {card['pr'].get('url') or card['branch']}, sent to {move['to']} early.")
             if not flow.keeps_draft(config.repo(card["space"], card["repo"])):

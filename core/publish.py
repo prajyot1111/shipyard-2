@@ -40,8 +40,8 @@ def submit_plan(card_id):
         return card
     if card["state"] == "planning":
         checks.readable(card_id, "plan")
-    to = "plan_ready" if card["options"]["autonomy"] == "attended" else "building"
-    return store.move(card_id, to, "session", "plan written", expect="planning", plan=ref)
+    # Decided as it moves, so an approval switched on at the last moment still counts.
+    return store.move(card_id, lambda now: "plan_ready" if now["options"]["autonomy"] == "attended" else "building", "session", "plan written", expect="planning", plan=ref)
 
 
 def submit_result(card_id, no_code=None, elsewhere=None):
@@ -149,7 +149,7 @@ def pr_body(card) -> str:
     text = (config.card_dir(card["id"]) / "result.md").read_text()
     heads = [rf"Pull request: *{re.escape(card['repo'])}", "Pull request"] if card["more"] else ["Pull request"]
     match = next(filter(None, (re.search(rf"^## {h}\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S) for h in heads)), None)
-    body = (match.group(1).strip() if match else text.split("\n## ")[0].split("\n", 1)[-1].strip()) or card["title"]
+    body = (match.group(1).strip() if match else text.split("\n## ")[0].split("\n", 1)[-1].strip()) or store.first_title(card)
     others = [f"- {one['repo']}: {one['pr']['url']}" for one in store.each(card) if one["pr"].get("url") and one["repo"] != card["repo"]]
     return body + ("\n\nThis change also has a part in:\n" + "\n".join(others) if others else "")
 
@@ -168,7 +168,7 @@ def _draft(card):
     if found:
         place.set_body(found["number"], pr_body(card))
     else:
-        title = named(card, config.repo(card["space"], card["repo"]), "pull_title", card["title"])
+        title = named(card, config.repo(card["space"], card["repo"]), "pull_title", store.first_title(card))
         found = place.open_draft(title, card["branch"],
                                  card["base"], pr_body(card))
         store.note(card["id"], "shipyard", "draft_opened", found["url"])

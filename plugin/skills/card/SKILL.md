@@ -67,7 +67,8 @@ Mark a fact you checked differently from one you assume, and give `file:line` fo
 
 Run `preview <id> plan`, look at the picture, and fix what is wrong or hard to read. Then
 `submit <id> plan`. Attended card: end your turn; you are resumed with the answer.
-Autonomous card: take your own picks and go straight on.
+Autonomous card: take your own picks and go straight on. The person can switch this while you plan, so what `submit` prints
+wins over the brief: when it says to end your turn, end it.
 
 The person can ask about one part while the plan or result waits. You are woken with the question and its
 number. Answer with `answer`, change nothing, and end your turn. A document sent back may carry numbered

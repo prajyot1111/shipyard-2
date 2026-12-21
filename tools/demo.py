@@ -96,6 +96,7 @@ def evidence(folder):
 card("work", "orbit-web", "Retry button on failed uploads")
 card("work", "orbit-web", "Show who last changed a report, and when", attended=False)
 card("work", "orbit-api", "CSV export for reports", "plan_ready")
+card("work", "orbit-web", "Undo for bulk edits", "planning", attended=False)
 card("work", "orbit-api", "Rate-limit headers on the public API", "building", attended=False)
 card("work", "orbit-web", "Pagination on the audit log", "building", "The staging database refused the login. Sign in again, then retry.")
 card("work", "orbit-web", "Session timeout warning", "building", "Should the warning show two or five minutes before?", question=True)

@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS events (
   kind TEXT NOT NULL, text TEXT, data TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS events_card ON events(card, id);
 """
-FIELDS = {"title", "ask", "repo", "needs", "options", "model", "base", "branch", "worktree",
+FIELDS = {"title", "ask", "space", "repo", "needs", "options", "model", "base", "branch", "worktree",
           "story", "session", "pr", "app", "more"}
 
 
@@ -261,12 +261,31 @@ def update(card_id, **fields) -> dict:
         return _get(con, card_id)
 
 
-def move(card_id, to, actor, why="", expect=None, **data) -> dict:
-    """The only writer of `state`. Moving to where the card already is does nothing, so any
-    step that moves a card is safe to run twice."""
+def amend(card_id, options=None, drop=(), states=None, **fields) -> dict:
+    """Change some of a card's options, and leave the rest as they are at that moment: two writers never undo each other.
+    With `states`, only while the card is at one of them."""
     with db() as con:
         card = _get(con, card_id)
-        here = card["state"]
+        if states and card["state"] not in states:
+            raise Refused(f"{card_id} is at {card['state']} by now, so it was not changed.")
+        fields["options"] = {**{k: v for k, v in card["options"].items() if k not in drop}, **(options or {})}
+        con.execute(f"UPDATE cards SET {', '.join(f'{k}=?' for k in fields)}, updated=? WHERE id=?",
+                    (*(json.dumps(v) if k in JSON_FIELDS else v for k, v in fields.items()), now(), card_id))
+        return _get(con, card_id)
+
+
+def first_title(card) -> str:
+    """The title its branch, story and pull request are named after. A later one is only a label."""
+    renamed = events(card["id"], "renamed")
+    return renamed[0]["data"]["was"] if renamed else card["title"]
+
+
+def move(card_id, to, actor, why="", expect=None, **data) -> dict:
+    """The only writer of `state`. Moving to where the card already is does nothing, so any
+    step that moves a card is safe to run twice. `to` can be worked out from the card as it is at that moment."""
+    with db() as con:
+        card = _get(con, card_id)
+        here, to = card["state"], to(card) if callable(to) else to
         if here == to:
             return card
         if expect and here != expect:

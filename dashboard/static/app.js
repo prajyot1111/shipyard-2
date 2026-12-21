@@ -3,6 +3,7 @@ import { esc, inline } from './figures.js';
 import { read, draw, choices, fold, opened, prose, withNote } from './doc.js';
 import { split, pin, selecting } from './parts.js';
 import { newCard } from './newcard.js';
+import { editCard } from './editcard.js';
 
 const $ = (s, at = document) => at.querySelector(s), $$ = (s, at = document) => [...at.querySelectorAll(s)];
 const keep = { get: (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
@@ -11,7 +12,7 @@ const TABS = [['plan', 'Plan'], ['result', 'Result'], ['files', 'Files'], ['comm
 const TYPES = [['work', 'Work'], ['personal', 'Personal'], ['research', 'Research']];
 const ui = { types: keep.get('types', ['work', 'personal']), view: keep.get('view', 'board'), rview: keep.get('rview', 'list'), sort: 'queue', filter: 'all', q: '', done: false, menu: null, at: null, rsel: null };
 const lists = { ops: null, archive: null }; // what the board leaves out: read when opened, and again when its count changes
-let state = null, card = null, reviews = null, lost = false;
+let state = null, card = null, reviews = null, lost = false, form = null; // form: the open Edit form, told of each new state
 const busy = new Set(), extra = {}; // extra: files and pull request, by card
 
 // ---------- talking to the server ----------
@@ -132,6 +133,7 @@ const ICON = {
 // ---------- the frame ----------
 
 function paint() {
+  if (state) form?.see(state);
   const at = here(), light = document.documentElement.classList.contains('light');
   document.documentElement.classList.toggle('personal', at.screen === 'page' && card?.space === 'personal');
   if (!state) { put($('#body'), `<p class="empty">${lost ? `The Dashboard server is not answering: ${esc(lost)}` : 'Loading'}</p>`); return; }
@@ -255,6 +257,7 @@ function archive(at) {
 // ---------- one card ----------
 
 function status(c) {
+  if (c.starting) return 'Starting: making its branch and worktree';
   if (c.waits) return c.waits.line;
   if (todo(c) && c.state === 'inbox') return 'To do';
   if (c.running) return c.state === 'planning' ? 'Writing the plan' : c.state === 'shipping' ? 'Handling news on the pull request' : 'Building';
@@ -266,17 +269,19 @@ function actions(c) {
   const kind = c.waits?.kind, prs = c.places.filter((p) => /^https:/.test(p.pull.url || '')).map((p) => ({ label: c.places.length > 1 ? `Open PR (${p.repo})` : 'Open PR', do: 'open', to: p.pull.url })), pr = prs[0];
   const plan = c.plan && { label: 'Open plan', do: 'go', to: `/card/${c.id}/plan` }, result = c.result && { label: 'Open result', do: 'go', to: `/card/${c.id}/result` };
   const talk = c.session && c.state !== 'done' && { label: 'Message session', do: 'tell' }, back = { label: 'Send back', do: 'send-back' };
+  const edit = ['inbox', 'assigned'].includes(c.state) && !c.starting && { label: 'Edit', do: 'edit' }, rename = !['inbox', 'assigned'].includes(c.state) && { label: 'Change the title', do: 'rename' };
   let main = null, plain = [];
-  if (kind === 'plan') [main, plain] = [{ label: 'Approve plan', do: 'approve-plan' }, [back, plan]];
+  if (c.starting) plain = [{ label: 'Add a note', do: 'note' }];
+  else if (kind === 'plan') [main, plain] = [{ label: 'Approve plan', do: 'approve-plan' }, [back, plan]];
   else if (c.remarks && c.state === 'result_ready') [main, plain] = [{ label: 'Choose what to post', do: 'go', to: `/card/${c.id}/result` }, [back]];
   else if (kind === 'result') [main, plain] = [{ label: 'Approve result', do: 'approve-result' }, [back, result]];
   else if (kind === 'ship') [main, plain] = [{ label: 'Review and ship', do: 'go', to: `/card/${c.id}/comments` }, [talk, pr]];
   else if (kind === 'question') [main, plain] = [{ label: 'Answer', do: 'tell' }, [plan, result]];
   else if (kind === 'blocked' && c.state === 'result_ready') [main, plain] = [{ label: 'Approve again', do: 'approve-result' }, [back, result]];
   else if (kind === 'blocked' && c.state === 'shipping') [main, plain] = [{ label: 'Open comments', do: 'go', to: `/card/${c.id}/comments` }, [talk, pr]];
-  else if (kind === 'blocked') [main, plain] = [{ label: 'Retry', do: 'resume' }, [talk, plan]];
-  else if (todo(c) && c.state === 'inbox') [main, plain] = [{ label: 'Mark done', do: 'finish' }, [{ label: 'Add a note', do: 'note' }]];
-  else if (c.state === 'inbox' || c.state === 'assigned') [main, plain] = [{ label: c.state === 'inbox' ? 'Start' : 'Start now', do: 'start' }, [{ label: 'Add a note', do: 'note' }]];
+  else if (kind === 'blocked') [main, plain] = [{ label: 'Retry', do: 'resume' }, [edit, talk, plan]];
+  else if (todo(c) && c.state === 'inbox') [main, plain] = [{ label: 'Mark done', do: 'finish' }, [edit, { label: 'Add a note', do: 'note' }]];
+  else if (c.state === 'inbox' || c.state === 'assigned') [main, plain] = [{ label: c.state === 'inbox' ? 'Start' : 'Start now', do: 'start' }, [edit, { label: 'Add a note', do: 'note' }]];
   else if (c.state === 'shipping') [main, plain] = [result, [pr, talk]];
   else if (c.state === 'done') [main, plain] = [result || plan, [pr]];
   else if (c.running) [main, plain] = [null, [talk, plan]];
@@ -284,7 +289,7 @@ function actions(c) {
   plain = plain.filter(Boolean).slice(0, 2);
   const used = new Set([main, ...plain].filter(Boolean).map((b) => b.label));
   const more = [plan, result, ...prs, talk, c.pr && c.state !== 'done' && { label: c.places.length > 1 ? 'Check the PRs now' : 'Check the PR now', do: 'check' }, /^https:/.test(c.app || '') && { label: 'Open in the Claude app', do: 'open', to: c.app }, ...(c.moves || []).map((m) => ({ label: m.label, do: 'move', to: m.key })), c.session && { label: 'Copy the terminal command', do: 'copy', to: `claude attach ${c.session.slice(0, 8)}` },
-    { label: 'Add a note', do: 'note' }, c.state !== 'done' && { label: todo(c) ? 'Close without doing it' : 'Close without shipping', do: 'close' }].filter((b) => b && !used.has(b.label));
+    edit, rename, { label: 'Add a note', do: 'note' }, c.state !== 'done' && { label: todo(c) ? 'Close without doing it' : 'Close without shipping', do: 'close' }].filter((b) => b && !used.has(b.label));
   return { main, plain, more };
 }
 
@@ -321,7 +326,7 @@ function pane(c, back) {
   const a = actions(c), tone = c.waits ? (c.waits.kind === 'blocked' ? 'red' : 'you') : c.running ? 'ac' : c.tone || 't2', got = receipt(c);
   const doc = (what) => c[what] && `<div class="sec"><div class="lbl">${what}</div><a class="doclink" href="/card/${c.id}/${what}" data-link>${esc(c[what].title)}</a></div>`;
   const several = c.places.length > 1, at = several ? c.places.flatMap((p) => [['Repo', p.repo], ['Base', p.base], ['Branch', p.branch], ['Worktree', p.worktree]]) : [['Repo', c.repo], ['Base', c.base], ['Branch', c.branch]];
-  const facts = [...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
+  const facts = [['First title', c.first_title !== c.title && c.first_title], ...at, ['Story', c.story], ['Old card', c.old_id], ['Model', !todo(c) && c.model], ['Plan', !todo(c) && (c.attended ? 'waits for your approval' : 'goes straight on')], ['Worktree', !several && c.worktree], ['Card folder', c.folder], ['Filed', when(c.created)]];
   const t = c.evidence.tests;
   return `<aside class="pane" aria-label="Card ${c.id}" data-keep="pane-${c.id}"><div class="phead">
       <div class="ptop"><h2>${esc(c.title)}</h2>${back ? `<button type="button" class="btn sm" data-do="go" data-to="${back}" aria-label="Close card">✕</button>` : ''}</div>
@@ -330,6 +335,7 @@ function pane(c, back) {
       ${c.running && c.live ? `<div class="live"><span class="mono ac">live</span> ${esc(c.live)}</div>` : ''}
       <div class="acts">${a.main ? btn(a.main, true) : ''}${a.plain.map((b) => btn(b)).join('')}<span class="mwrap"><button type="button" class="btn" data-do="menu" data-to="more" aria-expanded="${ui.menu === 'more'}">More ▾</button>${ui.menu === 'more' ? `<span class="menu">${a.more.map((b) => `<button type="button" class="mi" data-do="${b.do}" ${b.to ? `data-to="${esc(b.to)}"` : ''}>${esc(b.label)}</button>`).join('')}</span>` : ''}</span></div></div>
     ${['plan', 'result'].includes(c.waits?.kind) ? `<div class="sec"><div class="lbl">If you approve</div><div class="t2">${esc(c.does[c.waits.kind])}</div></div>` : ''}
+    ${c.state === 'planning' ? `<div class="sec"><label class="switch"><input type="checkbox" role="switch" data-do="plan-switch" ${c.attended ? 'checked' : ''} ${busy.has(c.id) ? 'disabled' : ''}><span><b>Show me the plan first</b><span class="t2">${c.attended ? 'It stops when the plan is written, and waits for your yes.' : 'It goes straight on to building once the plan is written.'}</span></span></label></div>` : ''}
     ${got.length ? `<div class="sec"><div class="lbl">Receipt</div>${got.map((g) => `<div class="t2">${g}</div>`).join('')}</div>` : ''}
     ${laterSteps(c)}
     ${doc('result') || ''}${doc('plan') || ''}
@@ -558,7 +564,7 @@ async function run(id, action, body, says) {
   if (busy.has(id)) return;
   busy.add(id); ui.menu = null;
   toast(says.wait, '', true); paint();
-  try { await post(`/api/card/${id}/${action}`, body); toast(says.done); delete extra[id]; } catch (e) { toast(e.message, 'red'); }
+  try { const got = await post(`/api/card/${id}/${action}`, body); toast(got.said?.join(' ') || says.done); delete extra[id]; } catch (e) { toast(e.message, 'red'); }
   busy.delete(id); $('#body')._page = null;
   await refresh();
 }
@@ -623,6 +629,20 @@ const DO = {
     run(card.id, 'send-back', { words: (said || 'My notes are on the parts.') + (picks.length ? `\n\nMy picks so far:\n${picks.map(([k, v]) => `- ${k} = ${v}`).join('\n')}` : '') }, { wait: 'Sending it back', done: 'Sent back. The session is on it' });
   },
   'send-back': async () => { const id = card.id, got = await ask({ title: 'Send it back', fields: words('What should change?'), yes: 'Send back' }); if (got) run(id, 'send-back', got, { wait: 'Sending it back', done: 'Sent back. The session is on it' }); },
+  edit: async () => {
+    const id = card.id;
+    ui.menu = null;
+    let now;
+    try { now = await get(`/api/card/${id}/edit`); } catch (e) { return toast(e.message, 'red'); }
+    if ($('#ask').open) return;
+    form = editCard(id, state, now, { fit: (space) => get(`/api/card/${id}/edit${space ? `/${encodeURIComponent(space)}` : ''}`), save: (body) => post(`/api/card/${id}/edit`, body) });
+    const said = await form.done;
+    form = null;
+    if (said) toast(said.join(' ') || 'Saved');
+    refresh();
+  },
+  rename: async () => { const id = card.id, got = await ask({ title: 'Change the title', text: 'Only the label changes. The branch, story and pull request keep their old names.', fields: `<input class="search" name="title" required aria-label="Title" value="${esc(card.title)}">`, yes: 'Save' }); if (got) run(id, 'edit', { fields: { title: got.title } }, { wait: 'Saving', done: 'Saved' }); },
+  'plan-switch': () => run(card.id, 'edit', { fields: { autonomy: card.attended ? 'autonomous' : 'attended' } }, { wait: 'Saving', done: 'Saved' }),
   tell: async () => { const id = card.id, asked = card.waits?.kind === 'question', got = await ask({ title: asked ? 'Answer' : 'Message the session', text: asked ? card.waits.line : '', fields: words('Your message'), yes: 'Send' }); if (got) run(id, 'tell', got, { wait: 'Sending', done: 'Sent' }); },
   part: (to) => onPart(document.getElementById(to), ''),
   'part-drop': (to) => partly('part-drop', { what: here().tab, n: Number(to) }, 'Removed'),
