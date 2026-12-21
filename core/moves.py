@@ -211,7 +211,8 @@ def send(card_id, key) -> str:
         if not pr:
             title = work.named(card, config.repo(card["space"], card["repo"]), "pull_title", card["title"])
             pr = place.open_draft(f"{title} ({move['to']})", branch, move["to"],
-                                  f"The same change as {card['pr'].get('url') or card['branch']}, sent to {move['to']} early.")
+                                  f"The same change as {card['pr'].get('url') or card['branch']}, sent to {move['to']} early.",
+                                  draft=flow.has_drafts(config.repo(card["space"], card["repo"])))
             if not flow.keeps_draft(config.repo(card["space"], card["repo"])):
                 place.ready(pr["number"])
         said, extra = f"sent {len(mine)} commits to {move['to']} in {pr['url']}", {"url": pr["url"]}

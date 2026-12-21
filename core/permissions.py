@@ -20,6 +20,9 @@ TOKENS = {
     "bitbucket": {"keys": ("ATLASSIAN_USER_EMAIL", "ATLASSIAN_API_TOKEN"), "server": "@aashari/mcp-server-atlassian-bitbucket",
                   "how": "Make one at https://id.atlassian.com/manage-profile/security/api-tokens: \"Create API token with scopes\", then "
                          "Bitbucket. It needs read for user, repository and pull requests, and write for pull requests."},
+    "github": {"keys": ("GITHUB_PERSONAL_ACCESS_TOKEN",), "server": "@modelcontextprotocol/server-github",
+               "how": "Make one at https://github.com/settings/personal-access-tokens: a fine-grained token for the repos Shipyard works on, "
+                      "with read and write for Contents and Pull requests, and read for Commit statuses and Checks."},
     "shortcut": {"keys": ("SHORTCUT_API_TOKEN",), "server": "@shortcut/mcp@latest",
                  "how": "Make one in Shortcut: Settings, Your account, API tokens."},
 }
@@ -69,7 +72,7 @@ def missing() -> list[tuple]:
             out.append(("login", name, f"sign in to Claude for {name}"))
     out += [("trust", (space, path), f"trust {path}") for space, path in _folders() if not session.trusted(space, path)]
     spaces = config.load().get("spaces", {}).values()
-    wanted = {"bitbucket"} if any(r.get("host") == "bitbucket" for s in spaces for r in s.get("repos", {}).values()) else set()
+    wanted = {r.get("host") for s in spaces for r in s.get("repos", {}).values()} & set(TOKENS)
     wanted |= {s["story"]["kind"] for s in spaces if s.get("story", {}).get("kind") in TOKENS}
     out += [("token", w, f"a {w.capitalize()} token") for w in sorted(wanted) if not set(TOKENS[w]["keys"]) <= _named(w)]
     if "bitbucket" in wanted and ("token", "bitbucket", "a Bitbucket token") not in out and (why := _refused()):

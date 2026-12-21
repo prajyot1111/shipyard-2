@@ -23,10 +23,12 @@ def host(card):
     origin = git(repo["path"], "remote", "get-url", "origin")
     if repo.get("host") == "bitbucket":
         from integrations.bitbucket import Host
+    elif repo.get("host") == "github":
+        from integrations.github import Host
     elif repo.get("host") == "file":
         from integrations.filehost import Host
     else:
-        raise Refused(f"{card['repo']} has no code host Shipyard knows (bitbucket).")
+        raise Refused(f"{card['repo']} has no code host Shipyard knows (bitbucket or github).")
     return Host(origin)
 
 

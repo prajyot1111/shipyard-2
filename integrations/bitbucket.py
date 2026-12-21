@@ -75,11 +75,11 @@ class Host:
     def _short(self, pr) -> dict:
         return {"number": pr["id"], "url": pr["links"]["html"]["href"]}
 
-    def open_draft(self, title, branch, base, body) -> dict:
+    def open_draft(self, title, branch, base, body, draft=True) -> dict:
         return self._short(_call("POST", self.base, {
             "title": title, "source": {"branch": {"name": branch}},
             "destination": {"branch": {"name": base}}, "description": body,
-            "close_source_branch": True, "draft": True}))
+            "close_source_branch": True, "draft": draft}))
 
     def set_body(self, number, body):
         pr = _call("GET", f"{self.base}/{number}")

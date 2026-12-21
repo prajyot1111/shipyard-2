@@ -26,10 +26,10 @@ class Host:
                 return {"number": int(number), "url": f"file-pr/{number}"}
         return None
 
-    def open_draft(self, title, branch, base, body):
+    def open_draft(self, title, branch, base, body, draft=True):
         prs = self._read()
         number = len(prs) + 1
-        prs[str(number)] = {"origin": self.origin, "title": title, "branch": branch, "base": base, "body": body, "draft": True,
+        prs[str(number)] = {"origin": self.origin, "title": title, "branch": branch, "base": base, "body": body, "draft": draft,
                             "state": "open", "head": "", "comments": [], "reviews": [],
                             "ci": {"state": "none"}, "replies": []}
         self._save(prs)

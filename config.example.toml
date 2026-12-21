@@ -27,7 +27,8 @@ model = "opus"
 [spaces.work.repos.example]
 path = "~/workspace/example"
 base = "main"
-host = "bitbucket"         # where draft pull requests open
+host = "bitbucket"         # where draft pull requests open: "bitbucket" or "github"
+drafts = true              # false where the code host has no drafts (a private GitHub repo on a free plan): the pull request opens when you approve
 worktree = ""              # a command that takes <branch> <base> and prints the new path; empty = git worktree
 test = "npm test"          # the repo's own full test command
 shot = ""                  # a screenshot command; empty = tools/shot.mjs (Playwright)

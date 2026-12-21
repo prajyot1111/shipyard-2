@@ -35,6 +35,7 @@
       "Bash(*git push*)", "Bash(pkill*)", "Bash(*; pkill*)", "Bash(*&& pkill*)", "Bash(killall*)",
       "Bash(*shipyard retry*)", "Bash(*shipyard doorway*)", "AskUserQuestion",
       "mcp__bitbucket__bb_post", "mcp__bitbucket__bb_put", "mcp__bitbucket__bb_patch", "mcp__bitbucket__bb_delete",
+      "mcp__github",
       "mcp__shortcut__stories-create",
       "mcp__claude-in-chrome", "EnterWorktree", "ExitWorktree"
     ]

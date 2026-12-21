@@ -14,6 +14,11 @@ def keeps_draft(repo) -> bool:
     return repo.get("after_approval", "ready") == "draft"
 
 
+def has_drafts(repo) -> bool:
+    """Whether a pull request can wait as a draft. Where the code host has none, it opens when the result is approved."""
+    return repo.get("drafts", True)
+
+
 def tracker(space) -> str | None:
     story = config.space(space).get("story")
     return (story.get("kind") or "story tracker").capitalize() if story else None
@@ -28,9 +33,13 @@ def approve_result(card) -> str:
         return "The card is done. Nothing is pushed or posted."
     named, repos = tracker(card["space"]), [one for one in store.each(card) if not store.over(one)]
     if card["more"] and card["state"] == "result_ready":
-        repos = [one for one in repos if one["pr"].get("number")]  # the repos it changed have one by now
+        repos = [one for one in repos if one["pr"].get("number") or one["pr"].get("pushed")]  # the repos it changed have one by now, or their branch is pushed
     drafts = [one for one in repos if keeps_draft(config.repo(one["space"], one["repo"]))]
     ready = [one for one in repos if one not in drafts]
+
+    late = [one for one in repos if not has_drafts(config.repo(one["space"], one["repo"]))]
+    if late and len(late) == len(repos):
+        return f"Opens the {into_words(card, late)}. Nobody is asked to review it, and it does not merge."
 
     def into(ones):
         return (f"pull request{'s' if len(ones) > 1 else ''} into "
@@ -44,6 +53,11 @@ def approve_result(card) -> str:
     return says + f". It does not merge{' them' if card['more'] else ''}."
 
 
+def into_words(card, ones) -> str:
+    return (f"pull request{'s' if len(ones) > 1 else ''} into "
+            + " and ".join(one["base"] + (f" ({one['repo']})" if card["more"] else "") for one in ones))
+
+
 def approve_plan(card) -> str:
     return "The session starts building. You see the result before anyone is asked to review it." if card["options"]["kind"] not in store.NO_CODE \
         else "The session starts looking into it."
@@ -54,6 +68,8 @@ def shipping(card) -> str:
     if card["more"]:
         merged = [one["repo"] for one in store.each(card) if one["pr"].get("merged")]
         return ((f"Merged in {' and '.join(merged)}. " if merged else "") + "Waiting on reviewers. It is done when every one of its pull requests has merged")
+    if card["repo"] and not card["pr"].get("number"):
+        return "Approved. Its pull request has not opened yet"
     if card["repo"] and keeps_draft(config.repo(card["space"], card["repo"])) \
             and (card["pr"].get("now") or {}).get("draft", True):
         return "Approved, and its pull request is a draft until you mark it ready. The card is done when it merges"
@@ -89,7 +105,8 @@ def lines(space, key) -> list[tuple]:
             + f". Your approval of the plan is {'on' if card['options']['autonomy'] == 'attended' else 'off'} at first."),
            ("Start", (f"Makes a {named} story, then a" if makes else "Makes a") + f" branch such as {work.named(card, repo, 'branch_name', 'show-the-date')}, and a session that plans."),
            ("Approve plan", approve_plan(card)),
-           ("Result ready", f"Before you see it, the card's own branch is pushed and a draft pull request opens: \"{work.named(card, repo, 'pull_title', card['title'])}\"."),
+           ("Result ready", f"Before you see it, the card's own branch is pushed and a draft pull request opens: \"{work.named(card, repo, 'pull_title', card['title'])}\"."
+            if has_drafts(repo) else "Before you see it, the card's own branch is pushed. No pull request yet: this repo has no drafts, so it opens when you approve."),
            ("Approve result", approve_result(card)),
            ("Ship", "After review comments: pushes the new commits to the card's branch and posts the replies you kept.")]
     if together := repo.get("together"):
