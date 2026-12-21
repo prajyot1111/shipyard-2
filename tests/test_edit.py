@@ -95,6 +95,7 @@ class EditTest(unittest.TestCase):
         self.refused("no model nonsense", card_id, model="nonsense")
         self.refused("no branch nope", card_id, base="nope")
         self.refused("no branch nope", card_id, repos=[{"repo": "app"}, {"repo": "api", "base": "nope"}])
+        self.refused("no branch nope", self.filed(kind="review", review_pr="4"), base="nope")
         self.refused("No repo called", card_id, repos=[{"repo": "other"}])
         self.refused("no card s-99", card_id, after="s-99")
         self.refused("cannot name itself", card_id, pair=card_id)

@@ -219,7 +219,7 @@ def _check(card, now, new, changed):
     if "repos" in changed or "space" in changed:
         same = {(now["space"], r["repo"], r["base"]) for r in now["repos"]}
         for repo, base in want.items():
-            if (space, repo, base) not in same and new["kind"] != "review" and not _branch_there(space, repo, base):
+            if (space, repo, base) not in same and not _branch_there(space, repo, base):
                 raise Refused(f"{repo} has no branch {base}. Its usual one is {config.repo(space, repo).get('base', 'main')}.")
     if new["branch"] and {"branch", "repos", "space"} & set(changed):
         if not new["repos"]:
