@@ -149,6 +149,7 @@ function paint() {
     <button type="button" class="ibtn" data-do="theme" aria-label="Switch to ${light ? 'dark' : 'light'} theme">${light ? ICON.moon : ICON.sun}</button>`);
   document.body.dataset.screen = at.screen;
   document.body.classList.toggle('withcard', ['cards', 'archive'].includes(at.screen) && !!at.id);
+  document.body.classList.toggle('mixed', new Set((state.cards || []).filter(ofType).map((c) => c.type)).size > 1); // several types on show: a tile that is not work wears a badge
   const body = $('#body');
   if (at.screen === 'page') return page(body, at);
   document.title = 'Shipyard';
@@ -190,8 +191,9 @@ function shownCards() {
   return list;
 }
 
+const badged = (c) => c.type !== 'work' && document.body.classList.contains('mixed'); // several types on show: the type is a badge, not small print
 const tile = (c, id) => `<button type="button" class="tile ${c.tone === 'red' ? 'blocked' : c.tone === 'you' ? 'you' : c.tone === 'work' ? 'work' : ''}${c.id === id ? ' open' : ''}" data-do="card" data-to="${c.id}">
-  <span class="id">${c.id}</span><span class="ti">${esc(c.title)}</span>${c.word ? `<span class="st ${c.tone}">${esc(c.word)}</span>` : ''}<span class="me">${c.attended && !todo(c) && !['Shipping', 'Done'].includes(c.column) ? 'attended · ' : ''}${[c.type === 'work' ? '' : c.type, todo(c) ? '' : inRepos(c) || 'no repo'].filter(Boolean).map(esc).join(' · ')}</span></button>`;
+  <span class="id">${c.id}</span>${badged(c) ? `<span class="spill ty">${esc(c.type)}</span>` : ''}<span class="ti">${esc(c.title)}</span>${c.word ? `<span class="st ${c.tone}">${esc(c.word)}</span>` : ''}<span class="me">${c.attended && !todo(c) && !['Shipping', 'Done'].includes(c.column) ? 'attended · ' : ''}${[c.type === 'work' || badged(c) ? '' : c.type, todo(c) ? '' : inRepos(c) || 'no repo'].filter(Boolean).map(esc).join(' · ')}</span></button>`;
 
 /** Which types are shown. A type that is off still says when one of its cards waits on you. */
 const types = (from = state.cards.filter((c) => c.column !== 'Done')) => `<div role="group" aria-label="Types shown" class="seg">${TYPES.map(([t, label]) => {

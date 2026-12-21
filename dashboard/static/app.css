@@ -89,6 +89,8 @@ button.strip{cursor:pointer}button.strip:hover{border-color:var(--ac);background
 .tile:hover{transform:translateY(-1px);border-color:var(--h2);box-shadow:var(--sh2)}
 .tile.you{color:var(--t1);background:linear-gradient(var(--y06),var(--y06)),var(--s2);border-color:var(--y34)}.tile.you::before{background:var(--you)}.tile.you .id{color:var(--yot)}
 .tile.work::before{background:var(--ac)}.tile.blocked{border-color:var(--red)}.tile.blocked::before{background:repeating-linear-gradient(var(--red) 0 4px,transparent 4px 7px)}
+/* With several types on show, a tile that is not work wears its type as a badge. */
+.tile .ty{position:absolute;top:9px;right:10px}
 .tile.open{border-color:var(--ac);box-shadow:0 0 0 3px var(--acs),var(--sh1)}
 .id{display:flex;gap:8px;font:500 11px var(--mono);color:var(--t3)}
 .ti{display:block;font-weight:600;line-height:1.4;margin:4px 0 6px;letter-spacing:-.01em;overflow-wrap:anywhere}
