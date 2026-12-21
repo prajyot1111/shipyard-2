@@ -131,9 +131,22 @@ def before(card) -> list[str]:
     return re.findall(r"s-\d+", str(card["options"].get("after") or ""))
 
 
+def there(card_id) -> dict | None:
+    """A card, or None when there is none by that id."""
+    try:
+        return store.get(card_id)
+    except Refused:
+        return None
+
+
 def waits_for(card) -> list[str]:
-    """The cards this one still waits for. Their work is ready to build on from Review on."""
-    return [i for i in before(card) if store.get(i)["state"] not in ("result_ready", "shipping", "done")]
+    """The cards this one still waits for. Their work is ready to build on from Review on. One that is not there never is."""
+    return [i for i in before(card) if not (one := there(i)) or one["state"] not in ("result_ready", "shipping", "done")]
+
+
+def waiting(card) -> str:
+    """The same in words."""
+    return ", ".join(i if there(i) else f"{i} (not found)" for i in waits_for(card))
 
 
 def merged(card) -> bool:
