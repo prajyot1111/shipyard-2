@@ -5,6 +5,7 @@ import re
 import sqlite3
 import subprocess
 import textwrap
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import config, session, store
@@ -65,6 +66,18 @@ def _free_in_old_app(card):
         con.close()
     if row and row[0] not in ("inbox", "done") and not row[1]:  # blocked there, it never runs there
         raise Refused(f"The old app has {card['old_id']} at {row[0]}. One card, one app: block it there first.")
+
+
+@contextmanager
+def alone(card_id, patience=600):
+    """While a session hands over, nobody edits its card, and the other way round."""
+    only_one = session.take(config.card_dir(card_id) / "start.lock", patience=patience)
+    if only_one is None:
+        raise Refused(f"{card_id} is being changed right now. Run this again in a minute.")
+    try:
+        yield
+    finally:
+        only_one.close()
 
 
 def start(card_id, actor="duet") -> dict:
@@ -281,9 +294,9 @@ def write_brief(card_id) -> Path:
     o, folder = card["options"], config.card_dir(card_id)
     lines = [f"# {card_id}: {store.first_title(card)}", "", "## What was asked", "",
              textwrap.indent(card["ask"].strip(), "> ", lambda _: True), ""]
-    if (n := store.request(card_id)[0]) > 1:
-        lines += [f"This is request {n}. It replaced an earlier one while the card was being planned, so plan from these words only, and hand over "
-                  f"with `submit {card_id} plan --request {n}`.", ""]
+    if done := store.changes(card_id):
+        lines += [f"This card was changed while it was being worked on, and this is how it stands now. When you hand over, add `--change {done[-1]['data']['n']}`: "
+                  "it says that your work fits this version.", ""]
     if o["guidance"]:
         lines += ["Also:", "", textwrap.indent(o["guidance"].strip(), "> ", lambda _: True), ""]
     if config.RULES.exists() and (own := config.RULES.read_text().strip()):

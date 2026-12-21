@@ -302,12 +302,19 @@ push). Syntax: `"Bash(make test:*)"`. Base denies stay. Changes apply to the nex
 
 ## Card options
 
-Set when filing (the Dashboard's form, or `--option key=value`), or before a card starts with **Edit** on its panel or
-`./shipyard set <id> key=value`. Both change every field: also `title`, `ask`, `model`, `branch`, `repo=api,web:release`, `base` and
-`space`. In another space, what does not fit (repos, base, story) is cleared, and they say so. A branch or model that does not
-exist is refused. Once a card has started, only its title and `short` change, as labels: its branch, story and pull request keep
-their names. Until its plan is approved, `ask` can change too: a plan that waits is sent back, the session plans again from the new
-words, and a plan for the old ones is not taken. While it plans, the person can still switch on its panel whether the plan waits for them. Defaults and meanings are in `template/card.toml`; a space can change
+Set when filing (the Dashboard's form, or `--option key=value`), and changed with **Edit** on the card or
+`./shipyard set <id> key=value`. The form shows what can change at the card's stage:
+
+- **Before it starts:** every field, also `title`, `ask`, `model`, `branch`, `repo=api,web:release`, `base` and `space`. In another
+  space, what does not fit (repos, base, story) is cleared, and it says so.
+- **While its session plans or builds:** all but the space, the branch name and what it starts after. The session is told what changed,
+  old and new, at its next step, and nothing it made for the card as it was is taken. A repo you add gets its worktree at once; one
+  without work in it can be taken off. For a new base the session moves its commits, and the pull request follows when it hands
+  over. A waiting plan goes back when the request, guidance, kind, repos or a base change. With "Show me the plan first" on, a new
+  request while building is planned again and waits for you.
+- **From the result on:** its title and `short`, as labels. To change more, send it back first.
+
+A branch or model that does not exist is refused. Only the person switches whether the plan waits, once a card has started. Defaults and meanings are in `template/card.toml`; a space can change
 them under `[spaces.<name>.defaults]`. `bases` under a repo lists the base branches the form offers.
 
 **Several repos on one card.** Pick the first repo in New card and tick the others under "Also changes", or file with

@@ -1,10 +1,12 @@
 """Changing a card after it was filed. The Dashboard and `shipyard set` both come through here, so both refuse the same things.
 
-Before a card starts, every field can change, its space too. Afterwards only its title and its session's short name can, as
-labels. Until its plan is approved the request can change too: the plan then starts over from the new words. And while it plans
-the person can say whether the plan waits for them. A start and an edit take the same lock, and
-what is slow (asking a repo or Claude Code whether a name exists) is done before taking it. A start that failed halfway has
-left a story, branch or worktree behind: what those were made from stays as it is.
+Before a card starts, every field can change, its space too. While a session plans or builds it, most still can: Shipyard does what
+is safe to do from outside (a worktree for a new repo, the story, the brief), and the session is told the rest, old and new. It
+hears it at its next step, and no plan or result made for the card as it was is taken (`publish._knows`). From the result on, only
+the title and the session's short name change, as labels: send the card back to change more.
+
+A start, a handover and an edit take the same lock, and what is slow (asking a repo or Claude Code whether a name exists) is done
+before taking it. What a start that failed halfway made (a story, branch or worktree) stays as it is.
 """
 
 import hashlib
@@ -13,12 +15,21 @@ import os
 import re
 import subprocess
 
-from . import config, flow, publish, session, store, work
+from . import checks, cleanup, config, flow, publish, session, store, work
 from .config import Refused
 
 EARLY = ("inbox", "assigned")
 TEXTS = ("title", "ask", "space", "model", "branch")
 EXTRAS = ("unit_tests", "screenshots", "design_doc", "rich_story", "test_doc")
+LABELS = {"title", "short"}
+AT_WORK = {*LABELS, "ask", "guidance", "repos", "model", "autonomy", "pair", "kind", "story", *EXTRAS}
+QUIET = {*LABELS, "model", "autonomy"}  # the session has nothing to do about these
+REPLAN = {"ask", "guidance", "repos", "kind"}  # a plan that waits no longer fits when one of these changes
+FIXED = {"space": "its worktree, login and story belong to {space}", "branch": "its branch exists, with work on it",
+         "review_pr": "its worktree was made from that pull request", "after": "it has started, so it waits for no other card",
+         "stack": "its branch was made from its base when it started", "kind": "a review is made another way than a change",
+         "repos": "a review reads one pull request, in one repo", "story": "{space} has no story tracker",
+         "autonomy": "its plan waits for you now: approve it, or send it back"}
 KEEP_NAMES = "Only the label changed. The branch, story and pull request keep their old names."
 
 
@@ -27,8 +38,41 @@ def fields(card) -> dict:
     real = work.stacked(card)
     return {**{k: card[k] or "" for k in TEXTS},
             "repos": [{"repo": one["repo"], "base": real.get(one["repo"], one["base"])} for one in store.each(card) if one["repo"]],
-            **config.defaults(), **{k: v for k, v in card["options"].items() if k != "stack_base"}}
+            **config.defaults(), **{k: v for k, v in card["options"].items() if k != "stack_base"},
+            **({} if card["state"] in EARLY else {"story": card["story"] or "none"})}  # by now it has one, or none
 
+
+def opened(card) -> set:
+    """The fields that can change at the card's stage."""
+    if card["state"] in EARLY:
+        return {*TEXTS, "repos", *config.defaults()}
+    if card["state"] not in store.AT_WORK:
+        return set(LABELS)
+    out = set(AT_WORK)
+    if card["options"]["kind"] == "review":
+        out -= {"kind", "repos"}
+    if not config.space(card["space"]).get("story"):
+        out -= {"story", "rich_story"}
+    return out - ({"autonomy"} if card["state"] == "plan_ready" else set())
+
+
+def _kinds(card) -> list[str]:
+    """What kind it can still become. One without code ends without a pull request, so not once there is code."""
+    if card["state"] in EARLY:
+        return list(store.KINDS)
+    code = any(one["pr"].get("number") or checks.commits(one) for one in store.each(card))
+    return [k for k in store.KINDS if k != "review" and not (code and k in store.NO_CODE)]
+
+
+def _holds(one) -> str | None:
+    """Why this repo cannot be taken off a card at work."""
+    if not one.get("at"):
+        return "its session lives there"
+    if one["pr"].get("number"):
+        return f"pull request #{one['pr']['number']} is there: decline it on the code host, then run shipyard drop {one['id']} {one['repo']}"
+    if work.git(one["worktree"], "status", "--porcelain") or checks.commits(one):
+        return "it has work in it: tell the session to take that out first"
+    return None
 
 def _made(card) -> dict:
     """What a start that failed halfway already made a worktree in."""
@@ -52,7 +96,10 @@ def look(card_id, space=None) -> dict:
     """What the form shows: the card's fields, or what they would become in another space, with a line for each that did not fit."""
     card = store.get(card_id)
     now, notes = _fit(card, space) if space and space != card["space"] else (fields(card), {})
-    return {"fields": now, "notes": list(notes.values()), "made": sorted(_made(card)), "story": card["story"], "seen": _seen(card),
+    return {"fields": now, "notes": list(notes.values()), "made": sorted(_made(card)) if card["state"] in EARLY else [],
+            "open": sorted(opened(card)), "kinds": _kinds(card) if "kind" in opened(card) else [], "stage": card["state"],
+            "stays": sorted(_made(card)) if card["state"] in EARLY else [one["repo"] for one in store.each(card) if _holds(one)] if "repos" in opened(card) else [],
+            "story": card["story"], "seen": _seen(card),
             "starting": starting(card), "started": card["state"] not in EARLY}
 
 
@@ -164,6 +211,11 @@ def _typed(given) -> dict:
     return out
 
 
+def _fresh(card, seen):
+    if seen and seen != _seen(card):
+        raise Refused(f"{card['id']} changed since you opened it. Copy what you typed, close this and open it again.")
+
+
 def change(card_id, given, actor, seen=None) -> list[str]:
     """Make one edit, whole or not at all. Returns what the person should know about it. `seen` is what `look` gave: an edit from
     a form that has gone stale is refused."""
@@ -171,9 +223,8 @@ def change(card_id, given, actor, seen=None) -> list[str]:
         raise Refused("A card's session cannot edit cards. If something should change, say so: shipyard note <id> \"...\"")
     card, given = store.get(card_id), _typed(given)
     if card["state"] not in EARLY:
-        return _after_start(card, given, actor)
-    if seen and seen != _seen(card):
-        raise Refused(f"{card_id} changed since you opened it. Copy what you typed, close this and open it again.")
+        return _started(card, given, actor, seen)
+    _fresh(card, seen)
     now, notes = fields(card), {}
     new = dict(now)
     if given.get("space", now["space"]) != now["space"]:
@@ -203,7 +254,7 @@ def change(card_id, given, actor, seen=None) -> list[str]:
 
 def _check(card, now, new, changed):
     """Refuse what cannot work, naming the next step. Asks only about what changed, so a title can be fixed offline."""
-    space, made, first = new["space"], _made(card), next((r["repo"] for r in now["repos"]), None)
+    made, first = _made(card), next((r["repo"] for r in now["repos"]), None)
     want = {r["repo"]: r["base"] for r in new["repos"]}
     if lost := [r["repo"] for r in now["repos"] if r["repo"] in made and want.get(r["repo"]) != r["base"]]:
         raise Refused(f"{card['id']} has a worktree in {' and '.join(lost)} already. Keep {'it' if len(lost) == 1 else 'them'} with the same base, or "
@@ -214,6 +265,12 @@ def _check(card, now, new, changed):
             raise Refused(f"{card['id']} has a worktree already, made with its old {' and '.join(stuck) or 'kind'}. Leave that, or close the card and file it again.")
     if card["story"] and "story" in changed and "space" not in changed:
         raise Refused(f"{card['id']} has the story {card['story']} already.")
+    _check_words(card, now, new, changed)
+
+
+def _check_words(card, now, new, changed):
+    """What has to be true at any stage."""
+    space, want = new["space"], {r["repo"]: r["base"] for r in new["repos"]}
     store.check_options({k: v for k, v in new.items() if k not in (*TEXTS, "repos")})
     if new["repos"]:
         store.further(space, new["repos"][0]["repo"], [(r["repo"], r["base"]) for r in new["repos"][1:]], new["kind"])
@@ -287,56 +344,190 @@ def _words(key, old, new) -> str:
     return f"{key} changed" if key in ("ask", "guidance") or len(old + new) > 160 else f"{key}: {old} -> {new}"
 
 
-def _after_start(card, given, actor) -> list[str]:
-    """The labels, at any stage, and whether the plan waits, while there is none yet."""
-    card_id, now = card["id"], fields(card)
-    given = {k: v for k, v in given.items() if k == "base" or v != now[k]}
-    if not given:
+def _started(card, given, actor, seen) -> list[str]:
+    """An edit of a card that a session has, or had."""
+    card_id, now, base = card["id"], fields(card), given.pop("base", None)
+    if str(given.get("story") or "").isdigit():
+        given["story"] = f"sc-{given['story']}"
+    if "repos" in given or base is not None:
+        have = {r["repo"]: r["base"] for r in now["repos"]}
+        want = {r["repo"]: r["base"] or have.get(r["repo"]) or config.repo(card["space"], r["repo"]).get("base", "main")
+                for r in given.get("repos", now["repos"])}
+        if base and want:
+            want[next(iter(want))] = base
+        # The first one stays the first, wherever it was named: the session lives there.
+        given["repos"] = [{"repo": k, "base": want[k]} for k in [*(k for k in have if k in want), *(k for k in want if k not in have)]]
+    changed = [k for k in given if given[k] != now[k]]
+    if not changed:
         return ["Nothing changed."]
-    if "autonomy" in given and set(given) <= {"title", "short", "autonomy", "ask"} and card["state"] != "planning":
-        raise Refused(f"{card_id}'s plan already waits for {config.person()}: approve it, or send it back." if card["state"] == "plan_ready"
-                      else f"{card_id} is past its plan, so there is nothing left to wait for.")
-    if "ask" in given and card["state"] not in ("planning", "plan_ready"):
-        raise Refused(f"{card_id} is past its plan, so its request stays. Send it a message instead: shipyard tell {card_id} \"...\"")
-    if not set(given) <= {"title", "short", "autonomy", "ask"}:
-        raise Refused(f"{card_id} has started. Send it a message instead: shipyard tell {card_id} \"...\"")
-    said = []
-    if "autonomy" in given:
-        if given["autonomy"] not in ("attended", "autonomous"):
-            raise Refused("autonomy is attended or autonomous.")
+    can = opened(card)
+    if shut := [k for k in changed if k not in can]:
+        if card["state"] not in store.AT_WORK:
+            raise Refused(f"{card_id} is at {store.STATES[card['state']]}, so only its title and short name can change."
+                          + (" To change more, send it back first." if card["state"] == "result_ready" else ""))
+        raise Refused(f"{' and '.join(shut)} cannot change on {card_id} now: {FIXED[shut[0]].format(space=card['space'])}.")
+    _fresh(card, seen)
+    new = {**now, **given}
+    if "kind" in changed and new["kind"] in store.KINDS and new["kind"] not in _kinds(card):
+        raise Refused(f"{card_id} cannot become a {new['kind']} card now: " + ("it has code already." if new["kind"] != "review" else "file one for the pull request."))
+    gone = [one for one in store.each(card) if one["repo"] not in {r["repo"] for r in new["repos"]}] if "repos" in changed else []
+    for one in gone:
+        if why := _holds(one) or cleanup.in_use(one):
+            raise Refused(f"{one['repo']} cannot be taken off {card_id}: {why}.")
+    if "repos" in changed and (late := [one["repo"] for one in store.each(card) if store.over(one) and one not in gone
+                                        and {"repo": one["repo"], "base": work.stacked(card).get(one["repo"], one["base"])} not in new["repos"]]):
+        raise Refused(f"The pull request in {late[0]} is settled already, so its base stays.")
+    if "story" in changed and new["story"] == "create" and card["story"]:
+        raise Refused(f"{card_id} has the story {card['story']}. Give another one's id, or none.")
+    _check_words(card, now, new, changed)
+    if "autonomy" in changed:
         publish.by_person("change whether a plan waits for approval")
-        waits = given["autonomy"] == "attended"
-        store.amend(card_id, {"autonomy": given["autonomy"]}, states=("planning",))
-        store.note(card_id, actor, "set", "the plan waits for approval" if waits else "the plan goes straight on", was={"autonomy": now["autonomy"]})
-        said.append("The plan will wait for your approval." if waits else "The session will build as soon as its plan is written.")
-    if "title" in given:
-        store.note(card_id, actor, "renamed", given["title"], was=card["title"])
-        store.amend(card_id, title=given["title"])
+    with work.alone(card_id, patience=1):
+        now_at = store.get(card_id)
+        if _seen(now_at) != _seen(card) or opened(now_at) != can:
+            raise Refused(f"{card_id} changed while this was being checked. Open it again.")
+        return _apply(now_at, now, new, changed, gone, actor)
+
+
+def _apply(card, now, new, changed, gone, actor) -> list[str]:
+    card_id, said, lines, data = card["id"], [], [], {"was": {k: now[k] for k in changed if k not in QUIET}}
+    if "repos" in changed:
+        card, failed = _add_repos(card, now, new)
+        said += failed
+        if failed and changed == ["repos"] and fields(card)["repos"] == now["repos"]:
+            raise Refused(" ".join(failed))
+        there = {one["repo"] for one in store.each(card)}
+        new = {**new, "repos": [r for r in new["repos"] if r["repo"] in there]}  # what could not be added was not changed
+        if new["repos"] == now["repos"]:
+            changed = [k for k in changed if k != "repos"]
+            del data["was"]["repos"]
+        lines += _bases(card, new, data)
+        lines += [f"The repo {one['repo']} was added. Its worktree is {one['worktree']}, on branch {one['branch']}, and it goes into {one['base']}. "
+                  "Read its CLAUDE.md before you change it. See \"More than one repo\" in the card skill."
+                  for one in store.each(card) if one["repo"] not in {r["repo"] for r in now["repos"]}]
+        lines += [f"The repo {one['repo']} is no longer part of this card, and its worktree is gone. Nothing of yours was in it." for one in gone]
+        if any("was added" in line for line in lines):
+            data["relaunch"] = True
+    options, row = {k: new[k] for k in changed if k not in (*TEXTS, "repos", "short", "autonomy")}, {}
+    if "ask" in changed:
+        row["ask"] = new["ask"]
+        lines.append(f"What is asked. Now:\n\n{new['ask']}\n\nIt was:\n\n{now['ask']}")
+    if "guidance" in changed:
+        lines.append(f"The guidance. Now: {new['guidance'] or 'none'}\n\nIt was: {now['guidance'] or 'none'}")
+    if "story" in changed:
+        try:
+            row["story"] = _story(card, new["story"])
+            lines.append(f"The story is {row['story'] or 'none'} now. It was {now['story']}. Names that hold the old one stay.")
+            if now["story"] != "none":
+                said.append(f"The branch and an open pull request keep the name of {now['story']}, and that story stays in the tracker.")
+        except Refused as error:
+            options.pop("story")
+            said.append(f"The story was not changed: {error}")
+    if "kind" in changed:
+        lines.append(f"The kind is {new['kind']} now. It was {now['kind']}." + (" So no code comes out of it: see your brief." if new["kind"] in store.NO_CODE else ""))
+    if "pair" in changed:
+        lines.append(f"Its other half is {new['pair'] or 'no card'} now. It was {now['pair'] or 'no card'}.")
+    if extras := [k for k in EXTRAS if k in changed]:
+        lines.append("What the result includes: " + ", ".join(f"{k} is {'on' if new[k] else 'off'} now" for k in extras) + ". Your brief says what each means.")
+    if "autonomy" in changed:
+        lines.append("The plan waits for approval now. " if new["autonomy"] == "attended" else "The plan goes straight on now.")
+        said.append("A new plan waits for your approval." if new["autonomy"] == "attended" else "It no longer waits for you to approve a plan.")
+        store.amend(card_id, {"autonomy": new["autonomy"]}, states=store.WORKING)
+    if "title" in changed:
+        store.note(card_id, actor, "renamed", new["title"], was=now["title"])
+        store.amend(card_id, title=new["title"])
         said.append(KEEP_NAMES)
-    if "short" in given:
-        store.amend(card_id, {"short": given["short"]})
-        store.note(card_id, actor, "set", _words("short", now["short"], given["short"]), was={"short": now["short"]})
-    if "ask" in given:
-        said.append(_ask_anew(card_id, given["ask"], actor))
-    elif "autonomy" in given:
+    if quiet := [k for k in ("short", "model", "autonomy") if k in changed]:
+        store.amend(card_id, {"short": new["short"]}, model=new["model"])
+        store.note(card_id, actor, "set", "; ".join(_words(k, now[k], new[k]) for k in quiet), was={k: now[k] for k in quiet}, relaunch="model" in quiet)
+        if "model" in quiet:
+            said.append(f"Its session goes on with {new['model']} from its next turn.")
+    if any(k not in QUIET for k in changed) and lines:
+        said += _tell(card, now, new, changed, options, row, lines, data, actor)
+    for one in gone:
+        try:
+            repo = config.repo(one["space"], one["repo"])
+            cleanup.take_down(repo, one["worktree"])
+            work.git(repo["path"], "branch", "-D", one["branch"])  # nothing was on it
+        except (Refused, OSError, subprocess.SubprocessError) as error:
+            said.append(f"{one['repo']} is off the card, but its worktree stays at {one['worktree']}: {error}")
+    if set(changed) - LABELS - {"model"}:
         work.write_brief(card_id)
     return said
 
 
-def _ask_anew(card_id, ask, actor) -> str:
-    """A new request for a card that is being planned. The session hears it now, or at the latest when it hands its plan over."""
+def _add_repos(card, now, new) -> tuple[dict, list[str]]:
+    """A worktree in each new repo. One that cannot be made is left off, and said."""
+    failed, have = [], {r["repo"] for r in now["repos"]}
+    for r in [r for r in new["repos"] if r["repo"] not in have]:
+        before = store.get(card["id"])["more"]
+        store.update(card["id"], more=[*before, {**r, "branch": None, "worktree": None, "pr": {}}])
+        try:
+            work._worktree(store.each(store.get(card["id"]))[-1])
+        except (Refused, OSError, IndexError, subprocess.SubprocessError) as error:
+            store.update(card["id"], more=before)
+            failed.append(f"{r['repo']} was not added: {error}")
+    return store.get(card["id"]), failed
+
+
+def _bases(card, new, data) -> list[str]:
+    """How the session moves its commits to each new base. Where they stand now is kept, so that a branch which was not moved is noticed."""
+    real, want, out = work.stacked(card), {r["repo"]: r["base"] for r in new["repos"]}, []
+    for one in store.each(card):
+        to = want.get(one["repo"])
+        if to in (None, real.get(one["repo"], one["base"])):
+            continue
+        tree = one["worktree"]
+        work.git(tree, "fetch", "--quiet", "origin", to)
+        at = work.git(tree, "merge-base", "HEAD", f"origin/{one['base']}")
+        data.setdefault("bases", {})[one["repo"]] = {"was": one["base"], "from": at}
+        out.append(f"The base{work.within(one, ' in ', '')} is {to} now. It was {one['base']}. Move only your own commits: commit or put aside what you have, then in {tree} run "
+                   f"`git fetch origin {to}` and `git rebase --onto origin/{to} {at[:12]}`. A pull request that is open is aimed at {to} when you hand over.")
+    return out
+
+
+def _story(card, want) -> str | None:
+    if want == "none":
+        return None
+    if want != "create":
+        return f"sc-{re.search(r'[0-9]+', want)[0]}"
+    store.amend(card["id"], {"story": "create"})
+    work._story(card["id"])
+    return store.get(card["id"])["story"]
+
+
+def _tell(card, now, new, changed, options, row, lines, data, actor) -> list[str]:
+    """Write the change down and tell the session, in the words it needs."""
+    card_id, state = card["id"], card["state"]
+    want, real = {r["repo"]: r["base"] for r in new["repos"]}, work.stacked(card)
+    ones = [{**one, "base": one["base"] if want[one["repo"]] == real.get(one["repo"], one["base"]) else want[one["repo"]]}
+            for one in store.each(card) if one["repo"] in want]
+    aims = {k: v for k, v in real.items() if want.get(k) == v}
+    row |= {"base": ones[0]["base"], "more": [{k: one[k] for k in ("repo", "base", "branch", "worktree", "pr")} for one in ones[1:]]}
+    # A new request needs a new yes, when this person approves plans. Smaller changes go on from the plan there is.
+    back = state == "plan_ready" and bool(REPLAN & set(changed)) or state == "building" and "ask" in changed and new["autonomy"] == "attended"
     path = config.card_dir(card_id) / "plan.md"
-    waited = store.ask_anew(card_id, ask, actor, store.plan_hash(card_id) if path.exists() else None)
-    session.settled(card_id, "request")  # an earlier change it has not heard of yet
-    work.write_brief(card_id)
-    n, busy = store.request(card_id)[0], session.running(card_id)
+    words = "; ".join(_words(k, now[k], new[k]) for k in changed if k not in QUIET)
+    card = store.change(card_id, actor, words, {**data, "lines": lines, "plan": store.plan_hash(card_id) if path.exists() else None}, back=back,
+                        options={**options, **({"stack_base": aims} if aims else {})}, drop=() if aims else ("stack_base",), **row)
+    session.settled(card_id, "change")  # what it has not heard yet is said again, with this
+    news = store.unheard(card_id)
+    n, what = news[-1]["data"]["n"], "result" if card["state"] == "building" else "plan"
+    text = f"{config.person(True) if actor == 'person' else 'Someone'} changed your card. {publish.told(news)}\n\n"
+    if card["state"] == "plan_ready":
+        text += (f"Your plan stands. Keep to this when you build. When you hand over the result, add `--change {n}`.")
+        store.note(card_id, actor, "message", text, change=n)  # goes with the approval, or when it is sent back
+        return ["The plan still waits for you. The session hears of this with your answer."]
+    if back:
+        text += "So the plan you had no longer counts, and what is committed stays for you to use or undo. Plan again, and hand the plan over before you build on. "
+    text += (f"Bring your {what} in line with it: your brief is up to date. {'Say at the top of plan.md what the new request changed, or that it changed nothing. ' if what == 'plan' and 'ask' in changed else ''}"
+             f"{'If you still need an answer to your question, ask it again. ' if card['needs'] else ''}Then hand over with `shipyard submit {card_id} {what} --change {n}`. "
+             "If you have heard this already, carry on.")
+    (config.card_dir(card_id) / session.NEWS).write_text(text)
     try:
-        session.wake(card_id, f"What was asked changed. {'Your plan was sent back for it. ' if waited else ''}The new request:\n\n{ask}\n\n"
-                              "Plan again from these words, not the earlier ones: your brief has them too. Say at the top of plan.md what that "
-                              f"changed, or that it changed nothing. Then hand it over with `shipyard submit {card_id} plan --request {n}`.", actor, request=n)
+        session.wake(card_id, text, actor, change=n)
     except Refused as error:  # the change stands: only waking the session failed
         store.update(card_id, needs=str(error))
-        return f"The request changed, but its session could not be woken: {error}"
-    return ("The plan that waited was sent back. " if waited else "") + (
-        "The session is in the middle of a turn. It hears the new request when that ends or when it hands over its plan, and no plan for the old one is taken."
-        if busy else "The session plans again from the new request.")
+        return [f"This was saved, but its session could not be woken: {error}"]
+    return [("The plan that waited was sent back. " if state == "plan_ready" else "It plans again first, and that plan waits for you. " if back else "")
+            + "Its session is told. If it is at work, it hears it at its next step."]

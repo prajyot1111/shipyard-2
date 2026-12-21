@@ -225,7 +225,7 @@ def review_state(card) -> dict:
 # What the Dashboard opens from a card's evidence/ and reviews/ folders.
 SHOWN = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 TEXT = {".txt", ".log", ".json", ".md", ".py", ".patch", ".sh", ".sql", ".csv"}
-OWN = {"plan.md", "result.md", "brief.md", "settings.json", "replies.json", "review-inbox.json", "runner.log", "comments.json"}
+OWN = {"plan.md", "result.md", "brief.md", "settings.json", "replies.json", "review-inbox.json", "runner.log", "comments.json", "news.txt"}
 
 
 def readable(card_id, what):
@@ -247,12 +247,25 @@ def readable(card_id, what):
         raise Refused('"## After this ships" in result.md needs one "### <what to do>" for each step.')
 
 
+def _moved(one):
+    """Refuse a branch that still stands on a base the card no longer has: the old base's commits would go out with it."""
+    for change in store.changes(one["id"]):
+        old = change["data"].get("bases", {}).get(one["repo"])
+        if not old or subprocess.run(["git", "-C", one["worktree"], "merge-base", "--is-ancestor", old["from"], "HEAD"], capture_output=True).returncode:
+            continue
+        if git(one["worktree"], "rev-list", "--max-count=1", old["from"], "--not", base_ref(one)):
+            raise Refused(f"{within(one)}The base is {one['base']} now, and the branch still holds commits of {old['was']}. Move only your own: "
+                          f"git rebase --onto {base_ref(one)} {old['from'][:12]}. Then test and review again.")
+
+
 def result_ok(card) -> dict:
     """Everything a result must have, checked in one place. Each refusal names one next step."""
     _all_clean(card)
     folder = config.card_dir(card["id"])
     for one in store.each(card):
         git(one["worktree"], "fetch", "--quiet", "origin", one["base"])
+    for one in store.each(card):
+        _moved(one)
     repos = going(card)
     if not any(commits(one) for one in repos):
         raise Refused("There are no commits to ship. If that is right, use: submit result --no-code <why>")

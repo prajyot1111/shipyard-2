@@ -15,7 +15,7 @@ from contextvars import ContextVar
 
 from . import checks, config, flow, parts, remarks, session, store
 from .config import Refused
-from .work import git, host, named, within
+from .work import alone, git, host, named, within
 
 
 # Where the press came from, for the record. The Dashboard sets it for each request.
@@ -33,40 +33,52 @@ def by_person(what, liaison=False, instead=None):
 
 # --- the session's side ---
 
-def submit_plan(card_id, request=None):
-    card = store.get(card_id)
-    ref = store.plan_hash(card_id)
-    if card["state"] == "plan_ready":
+def submit_plan(card_id, change=None):
+    with alone(card_id):
+        card = store.get(card_id)
+        ref = store.plan_hash(card_id)
+        if card["state"] == "plan_ready":
+            return card
+        if card["state"] == "planning":
+            _knows(card, change, ref)
+            checks.readable(card_id, "plan")
+        # Decided as it moves, so an approval switched on at the last moment still counts.
+        card = store.move(card_id, lambda now: "plan_ready" if now["options"]["autonomy"] == "attended" else "building", "session",
+                          "plan written", expect="planning", plan=ref)
+        session.settled(card_id, "change")
         return card
-    if card["state"] == "planning":
-        _for_this_request(card, ref, request)
-        checks.readable(card_id, "plan")
-
-    def to(now):  # decided as it moves, so what the person changed at the last moment still counts
-        if now["ask"] != card["ask"]:
-            raise Refused(f"The request changed just now. Run this again: shipyard submit {card_id} plan")
-        return "plan_ready" if now["options"]["autonomy"] == "attended" else "building"
-    card = store.move(card_id, to, "session", "plan written", expect="planning", plan=ref)
-    session.settled(card_id, "request")
-    return card
 
 
-def _for_this_request(card, ref, request):
-    """Refuse a plan written for an earlier request. A message about a new one waits for the end of the session's turn, so the
-    session may not know of it: only the new request's number shows that it does, and this refusal tells it."""
-    n, change = store.request(card["id"])
-    if not change or any(e["id"] > change["id"] and e["data"]["from"] == "planning" for e in store.events(card["id"], "state")):
+def submit_result(card_id, no_code=None, elsewhere=None, change=None):
+    with alone(card_id):
+        _knows(store.get(card_id), change)
+        card = _submit_result(card_id, no_code, elsewhere)
+        session.settled(card_id, "change")
+        return card
+
+
+def _knows(card, change, plan=None):
+    """Refuse what was made for the card as it was before an edit. A message waits for the end of the session's turn, so the session
+    may not know of it: only the number of the newest change shows that it does, and this refusal tells it."""
+    news = store.unheard(card["id"]) if card["state"] in store.WORKING else []
+    if not news:
         return
-    again = f"shipyard submit {card['id']} plan --request {n}"
-    if request != n:
-        store.note(card["id"], "shipyard", "old_request", f"A plan for an earlier request was not taken. The session has request {n} now", plan=ref)
-        raise Refused(f"What was asked changed while you planned, so this plan was not taken. The new request:\n\n{card['ask']}\n\n"
-                      f"Plan again from these words, not the earlier ones. Say at the top of plan.md what that changed, or that it changed nothing. Then: {again}")
-    if ref in {change["data"]["plan"], *(e["data"]["plan"] for e in store.events(card["id"], "old_request") if e["id"] > change["id"])}:
+    n, what = news[-1]["data"]["n"], "plan" if card["state"] == "planning" else "result"
+    again = f"shipyard submit {card['id']} {what} --change {n}"
+    if change != n:
+        store.note(card["id"], "shipyard", "not_taken", f"The {what} was made before change {n}. The session has been told now", plan=plan)
+        raise Refused(f"The card was changed while you worked, so this was not taken. {told(news)}\n\nBring your {what} in line with that. Then: {again}")
+    old = {e["data"].get("plan") for e in [*news, *store.events(card["id"], "not_taken")] if e["id"] >= news[0]["id"]}
+    if plan and plan in old and any("ask" in e["data"]["was"] for e in news):
         raise Refused(f"plan.md is still the one written for the earlier request. Work the new one in, or say at its top that it changes nothing. Then: {again}")
 
 
-def submit_result(card_id, no_code=None, elsewhere=None):
+def told(news) -> str:
+    """What changed, for the session."""
+    return "What changed:\n\n" + "\n\n".join(f"- {line}" for e in news for line in e["data"]["lines"])
+
+
+def _submit_result(card_id, no_code=None, elsewhere=None):
     card = _notice(card_id)
     checks.none_stranded(card)
     if card["state"] == "shipping":
@@ -189,6 +201,7 @@ def _draft(card):
     found = place.find(card["branch"])
     if found:
         place.set_body(found["number"], pr_body(card))
+        place.retarget(found["number"], card["base"])  # it may have been opened for another base
     else:
         title = named(card, config.repo(card["space"], card["repo"]), "pull_title", store.first_title(card))
         found = place.open_draft(title, card["branch"],

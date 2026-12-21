@@ -68,8 +68,12 @@ Mark a fact you checked differently from one you assume, and give `file:line` fo
 Run `preview <id> plan`, look at the picture, and fix what is wrong or hard to read. Then
 `submit <id> plan`. Attended card: end your turn; you are resumed with the answer.
 Autonomous card: take your own picks and go straight on. The person can switch this while you plan, so what `submit` prints
-wins over the brief: when it says to end your turn, end it. They can also change what was asked. Then `submit` gives you the new
-words: plan again from those, and hand over with the `--request` number it names. Never pass that number for a plan you did not rework.
+wins over the brief: when it says to end your turn, end it.
+
+**The card can change while you work**: what is asked, its repos, a base, the story, what the result includes. You are told at your next
+step or in a message, old and new, and the brief is brought up to date. Work it in before you go on, then hand over with the
+`--change <n>` it names. That number says your work fits the newest version, so never pass it for work you did not check against it. For
+a new base, move only your own commits, with the command it gives, then test and review again.
 
 The person can ask about one part while the plan or result waits. You are woken with the question and its
 number. Answer with `answer`, change nothing, and end your turn. A document sent back may carry numbered

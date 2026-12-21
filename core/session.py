@@ -71,8 +71,12 @@ def pending(card_id) -> list[dict]:
     return [e for e in store.events(card_id, "message") if e["id"] not in seen]
 
 
+NEWS = "news.txt"  # what a session at work still has to hear: core/news.py tells it
+
+
 def settled(card_id, key):
     """Messages marked with `key` need no delivery any more: the session has their words another way, or newer ones replace them."""
+    (config.card_dir(card_id) / NEWS).unlink(missing_ok=True)
     if ids := [e["id"] for e in pending(card_id) if key in e["data"]]:
         store.note(card_id, "shipyard", "delivered", ids=ids)
 
@@ -277,7 +281,9 @@ def _launch(card, text):
              "--plugin-dir", str(config.ROOT / "plugin"), "--add-dir", str(config.card_dir(card["id"])), *(c["worktree"] for c in store.each(card)[1:] if c["worktree"])]
     size = here.stat().st_size if here else 0
     store.update(card["id"], app=None)  # the session says its link again each time it starts
-    if here and _equipped(card, card["session"][:8]) and not _held(card):
+    # A change of its model or its repos reaches the session only with new flags.
+    fresh = any(e["id"] > started[-1]["id"] and e["data"].get("relaunch") for e in store.events(card["id"], "set", "changed")) if started else False
+    if here and not fresh and _equipped(card, card["session"][:8]) and not _held(card):
         short = _short(claude(card, "--resume", card["session"], "--bg", text))
         if short != card["session"][:8]:  # copied after all, so without any options
             claude(card, "stop", short)
@@ -334,6 +340,7 @@ def turn(card, text) -> dict:
     began = time.monotonic()
     try:
         _settle(card)
+        (config.card_dir(card["id"]) / NEWS).unlink(missing_ok=True)  # the message that starts this turn says it
         since = datetime.now(timezone.utc).isoformat(timespec="milliseconds")[:23]
         card, at = _launch(card, text)
     except (Refused, OSError, ValueError, subprocess.SubprocessError) as error:

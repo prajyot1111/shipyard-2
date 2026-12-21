@@ -30,6 +30,7 @@ MOVES = {
     "done": set(),
 }
 WORKING = ("planning", "building")
+AT_WORK = (*WORKING, "plan_ready")  # a session has it, and the result is not there yet
 KINDS = ("bug", "feature", "chore", "research", "review")
 NO_CODE = ("research", "review")  # these end with findings, never with a pull request
 OPS = "ops"  # a small run already done, kept as a record. Only log_run makes one
@@ -281,7 +282,7 @@ def first_title(card) -> str:
 
 
 def move(card_id, to, actor, why="", expect=None, **data) -> dict:
-    """The writer of `state` (with `ask_anew`, for one case). Moving to where the card already is does nothing, so any
+    """The writer of `state` (with `change`, when an edit sends a card back). Moving to where the card already is does nothing, so any
     step that moves a card is safe to run twice. `to` can be worked out from the card as it is at that moment."""
     with db() as con:
         card = _get(con, card_id)
@@ -307,26 +308,33 @@ def _put_at(con, card, to, actor, why, data):
     _event(con, card["id"], actor, "state", why, {"from": card["state"], "to": to, **data})
 
 
-def ask_anew(card_id, ask, actor, plan) -> bool:
-    """Replace what a planning card was asked. A plan that waits for approval goes back in the same step, so nobody can approve
-    it for the new request. `plan` is the plan file's hash now, if there is one. True when a waiting plan went back."""
+def change(card_id, actor, said, data, back=False, options=None, drop=(), **fields) -> dict:
+    """An edit that the session of a started card has to hear of, in one step with its entry in the log. With `back` the card goes
+    back to planning and its plan loses its approval, so nobody can approve or build an old plan for something new."""
     with db() as con:
         card = _get(con, card_id)
-        if card["state"] not in ("planning", "plan_ready"):
-            raise Refused(f"{card_id} is at {card['state']} by now, so its request was not changed.")
-        con.execute("UPDATE cards SET ask=? WHERE id=?", (ask, card_id))
-        _event(con, card_id, actor, "asked_anew", ask, {"was": card["ask"], "plan": plan})
-        waited = card["state"] == "plan_ready"
-        if waited:
-            _event(con, card_id, actor, "sent_back", "The request changed.", {"what": "plan"})
-            _put_at(con, card, "planning", actor, "the request changed", {})
-        return waited
+        if card["state"] not in AT_WORK:
+            raise Refused(f"{card_id} is at {card['state']} by now, so it was not changed.")
+        fields["options"] = {**{k: v for k, v in card["options"].items() if k not in drop}, **(options or {})}
+        con.execute(f"UPDATE cards SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?",
+                    (*(json.dumps(v) if k in JSON_FIELDS else v for k, v in fields.items()), card_id))
+        if back and card["state"] != "planning":
+            _event(con, card_id, actor, "sent_back", said, {"what": "plan"})
+            _put_at(con, card, "planning", actor, "the card was changed", {})
+        n = con.execute("SELECT COUNT(*) FROM events WHERE card=? AND kind='changed'", (card_id,)).fetchone()[0] + 1
+        _event(con, card_id, actor, "changed", said, {**data, "n": n})
+        return _get(con, card_id)
 
 
-def request(card_id) -> tuple[int, dict | None]:
-    """Which request a card is on, counting from 1, and the change that made it so."""
-    changes = events(card_id, "asked_anew")
-    return len(changes) + 1, changes[-1] if changes else None
+def changes(card_id) -> list[dict]:
+    """Every such edit, oldest first."""
+    return events(card_id, "changed")
+
+
+def unheard(card_id) -> list[dict]:
+    """Those the session has not shown to know of: made since it last handed something over."""
+    handed = [e["id"] for e in events(card_id, "state") if e["actor"] == "session"]
+    return [e for e in changes(card_id) if e["id"] > max(handed, default=0)]
 
 
 # --- approvals: tied to exactly what was approved ---

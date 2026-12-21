@@ -44,6 +44,11 @@
       {"matcher": "Bash", "hooks": [
         {"type": "command", "command": "python3 '/{ROOT}/core/cloud_guard.py' {CLOUD}", "timeout": 10}
       ]}
+    ],
+    "PostToolUse": [
+      {"hooks": [
+        {"type": "command", "command": "test ! -f '/{DATA}/cards/{CARD}/news.txt' || python3 '/{ROOT}/core/news.py' '/{DATA}/cards/{CARD}/news.txt'", "timeout": 10}
+      ]}
     ]
   }
 }
