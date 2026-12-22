@@ -16,7 +16,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import checks, cloud_guard, config, publish, session, store, watch, work  # noqa: E402
+from core import checks, cloud_guard, config, flow, publish, session, store, watch, work  # noqa: E402
 from core.config import Refused  # noqa: E402
 
 CONFIG = """
@@ -209,6 +209,45 @@ class CardTest(unittest.TestCase):
         watch.once()
         self.assertEqual(len(self.woken), 3)
         self.set_pr(state="merged")
+        watch.once()
+        self.assertEqual(store.get(card_id)["state"], "done")
+
+    def test_approving_after_the_pull_request_merged_finishes_the_card_and_sends_nothing(self):
+        card_id = self.handed_over()
+        branch = store.get(card_id)["branch"]
+        sh(self.repo, "git", "push", "-q", "origin", "--delete", branch)  # as a code host does when it merges
+        self.set_pr(state="merged", body="as it merged")
+        card = publish.approve_result(card_id)
+        self.assertEqual((card["state"], work.merged(card), len(self.asked)), ("done", True, 1))
+        self.assertEqual(work.git(self.repo, "ls-remote", "--heads", "origin", branch), "", "the merged branch is not pushed back")
+        self.assertEqual((self.pr()["body"], self.pr()["draft"]), ("as it merged", True), "a merged pull request is left as it is")
+
+    def test_commits_that_missed_the_merged_pull_request_are_never_lost_in_silence(self):
+        card_id = self.handed_over()
+        self.set_pr(state="merged")
+        watch.once()
+        self.assertIn("has merged, so the card is done", flow.approve_result(store.get(card_id)))
+        self.commit(card_id, "a late fix\n")
+        with self.assertRaisesRegex(Refused, "Pull request #1 has merged, so the commits after"):
+            publish.approve_result(card_id)
+        watch.once()
+        card = store.get(card_id)
+        self.assertEqual((card["state"], self.asked), ("result_ready", []))
+        self.assertIn("before the last fix", card["needs"])
+        self.assertEqual(publish._remote_head(card), card["pr"]["pushed"])
+
+    def test_a_fix_made_after_the_merge_is_not_pushed_by_ship_and_the_card_does_not_end(self):
+        card_id = self.handed_over()
+        publish.approve_result(card_id)
+        self.commit(card_id, "a late fix\n")
+        self.set_pr(state="merged")
+        with self.assertRaisesRegex(Refused, "Pull request #1 has merged, so the commits after"):
+            publish.ship(card_id)
+        watch.once()
+        card = store.get(card_id)
+        self.assertEqual((card["state"], publish._remote_head(card)), ("shipping", card["pr"]["pushed"]))
+        self.assertIn("before the last fix", card["needs"])
+        sh(card["worktree"], "git", "reset", "-q", "--keep", card["pr"]["pushed"])
         watch.once()
         self.assertEqual(store.get(card_id)["state"], "done")
 

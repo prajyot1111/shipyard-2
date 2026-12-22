@@ -10,6 +10,7 @@ from .config import Refused
 TROUBLE_AFTER = 3  # checks in a row that failed before it is said on the card
 TROUBLE = "Its pull request cannot be checked: "
 DECLINED = "Its pull request in "
+EARLY = "Its pull request was merged before the result was approved here. "
 
 
 def news(seen, look) -> tuple[list[dict], dict]:
@@ -30,22 +31,22 @@ def check(card) -> str:
     """Every open pull request of one card. The card is done when all of them have merged."""
     repos = [one for one in store.each(card) if one["pr"].get("number") and not store.over(one)]
     looks = [(one, work.host(one).look(one["pr"]["number"])) for one in repos]
-    if card["more"]:
-        for one, look in looks:
-            if look["state"] == "merged":
-                store.put(one, pr={"merged": look["head"] or one["pr"].get("pushed") or "?"})
+    for one, look in looks:
+        if look["state"] == "merged":
+            store.put(one, pr={"merged": look["head"] or one["pr"].get("pushed") or "?"})
+            if card["more"]:
                 store.note(card["id"], "watcher", "part_merged", f"{one['repo']}: pull request #{one['pr']['number']} merged")
     # A repo that a fix reached first has commits waiting for Ship and no pull request yet.
     now = store.get(card["id"])
     late = now["more"] and now["state"] == "shipping" and any(not one["pr"].get("number") for one in checks.going(now))
     if checks.stranded(now):
         late = True
-        if not now["needs"]:
-            store.update(card["id"], needs="One of its pull requests merged before the last fix was sent to it. Tell the session to keep that fix for a card of its own.")
+        if not now["needs"] or now["needs"].startswith(EARLY):  # approving would be refused now, so say this instead
+            store.update(card["id"], needs=f"{'One of its pull requests' if now['more'] else 'Its pull request'} merged before the last fix was sent to it. "
+                                           "Tell the session to keep that fix for a card of its own.")
     if not late and all(look["state"] == "merged" for _, look in looks) and (looks or any(one["pr"].get("merged") for one in store.each(now))):
         if card["state"] != "shipping":
-            store.update(card["id"], needs="Its pull request was merged before the result was approved here. "
-                                           "Approve or close the card.")
+            store.update(card["id"], needs=f"{EARLY}Approve to finish the card: nothing more is pushed. Or close it.")
             return "merged early"
         store.move(card["id"], "done", "watcher", "merged")
         return "merged"

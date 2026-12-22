@@ -106,7 +106,7 @@ def _submit_result(card_id, no_code=None, elsewhere=None):
 def _notice(card_id) -> dict:
     """The card, with any of its pull requests that merged meanwhile marked so: nothing is pushed to those again."""
     card = store.get(card_id)
-    for one in store.each(card) if card["more"] and card["state"] in ("building", "result_ready", "shipping") else []:
+    for one in store.each(card) if card["state"] in ("building", "result_ready", "shipping") else []:
         if one["pr"].get("number") and not store.over(one) and (look := host(one).look(one["pr"]["number"]))["state"] == "merged":
             store.put(one, pr={"merged": look["head"] or one["pr"].get("pushed") or "?"})
     return store.get(card_id)
@@ -253,6 +253,8 @@ def approve_result(card_id, said=""):
         store.note(card_id, "person", "approved", said, what="result", ref=ref, by=approved_from.get())
     if finish:
         return store.move(card_id, "done", "person", handed.get("link") or "done, no code")
+    if not checks.going(card) and any(one["pr"].get("merged") for one in store.each(card)):
+        return store.move(card_id, "done", "person", "merged")  # it merged on the code host first: nothing is left to push or to edit there
     _publish(card_id, ref)
     card = store.move(card_id, "shipping", "person", "result approved")
     return _submit_replies(card) if replies(card) else card  # drafted while it was still a draft
