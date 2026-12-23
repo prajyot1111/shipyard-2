@@ -341,6 +341,9 @@ def doctor(a):
                 row(f"{name}/{key}", False, str(error))
     for line in update.words(update.look()):
         print(f"note {line}")
+    if config.load().get("liaison") and not config.load().get("builder"):
+        print('note no builder is kept ready: one that is ([builder] in config.toml, "Builder" in SETUP.md) never loses a request. '
+              "Ask the person whether they want it")
     return bad
 
 

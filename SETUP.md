@@ -80,6 +80,11 @@ npx playwright install chromium     # on Linux it may also need: npx playwright 
 3. What should sessions call you?
 4. Do you want any of these now? A backup, the Dashboard on your phone (Tailscale), Shortcut stories. Each can wait.
 5. Do you want separate channels for work, personal things and Shipyard itself?
+6. "Two Claude sessions can stay on your computer for you: the liaison runs Shipyard when you ask, and the builder changes
+   Shipyard itself. Shipyard keeps the liaison up all the time, connected to the Claude app even after the computer sleeps or
+   Claude Code ends it. Should it keep a builder ready the same way, or should one start only when you want Shipyard changed?"
+   Recommend keeping one ready: a request for it is never lost, even one sent while it is down, and it costs a short turn each
+   time it comes back, about twice a day. Starting one only when needed costs nothing while idle, but someone has to start it.
 
 **Their repos.** Settle these for every repo, and read the list back before you write it. Fill in what you can find, and
 **ASK** only for the rest:
@@ -146,7 +151,7 @@ together = ["myweb"]          # another repo here that often changes with it; le
 [liaison]
 space = "work"
 
-[builder]                     # keep a builder ready: leave it out if they chose to start one only when needed (step 7)
+[builder]                     # keep a builder ready: leave it out if they chose to start one only when needed (step 3)
 space = "work"
 
 [doorways.shipyard]           # where they can start a session in this folder, from the Claude app
@@ -184,12 +189,7 @@ Done when the list is empty.
 
 ## 7. Start it, with the liaison and the builder
 
-**ASK**, before you start them: "Two Claude sessions stay on your computer for you: the liaison runs Shipyard when you ask, and the
-builder changes Shipyard itself. Shipyard keeps the liaison up all the time, and connected to the Claude app even after the computer
-sleeps or Claude Code ends it. Should it keep a builder ready the same way, or should one start only when you want Shipyard changed?"
-Recommend keeping one ready: a request for it is never lost, even one sent while it is down, and it costs a short turn each time it
-comes back. Starting one only when needed costs nothing while idle, but someone has to start it. With their yes, `[builder]` stays in
-`config.toml` (step 4); without it, take that table out.
+Their answer to question 6 in step 3 decides the builder: with a yes, `[builder]` is in `config.toml` (step 4); without one, it is not.
 
 You do all of this. On Linux, the permissions step already let services run without a login.
 

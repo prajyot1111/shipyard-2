@@ -45,7 +45,8 @@ owner has to have allowed Remote Control. Claude checks for the rest (git, Claud
 
 - **Your main chat**, Claude Duet or any Claude: talk as you always do. It knows what becomes a card.
 - **The liaison**, one long-running session on your computer, runs Shipyard for you, from your phone too.
-- **The builder** changes Shipyard itself when you want it to work differently.
+- **The builder** changes Shipyard itself when you want it to work differently. Setup asks whether to keep one ready, as the
+  liaison is, so a request for it is never lost; or one starts only when you need it.
 
 [docs/WORKING.md](docs/WORKING.md) has the split, where each kind of request goes, and the values they all
 follow. To change how it works for you, tell your main chat. Your own rules live in `RULES.md`, which
