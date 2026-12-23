@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-23: `tools/shot.mjs` can run a check in the page and print its answer (`--eval`), with no picture if you pass `-`, and takes `--width` and `--settle`, so it is the only browser tool a setup needs.
 - 2026-12-23: The liaison counts as up only when it is connected to the Claude app, so one that started without a network, or lost the app, is started again, and a new one takes over only once it has connected. Nothing starts or is archived while the computer is offline. Shipyard can also keep a builder ready the same way: requests for it, passed on with `shipyard builder ask`, wait until it is free, so none is lost while it is down, and one that Claude Code ended comes back in its own conversation. **Settings:** add `[builder]` with `space = "<your space>"` to keep one, then run `./shipyard builder start`.
 - 2026-12-23: A card you sent back whose pull request merged before anything new was committed finishes as merged when its session hands over again and you approve, instead of ending with no code. A card stacked on it carries on. Commits made after the merge are still refused.
 - 2026-12-23: The liaison also hands a background subagent any check that takes more than a couple of commands or runs for a while, such as how much disk space is free, so it can answer you meanwhile.
