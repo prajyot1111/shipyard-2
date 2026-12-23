@@ -41,13 +41,13 @@ def commits(one) -> bool:
 def going(card) -> list[dict]:
     """The card in each repo it changes, without those whose pull request has merged, or that it goes on without."""
     if not card["more"]:
-        return [card]
+        return [] if store.over(card) else [card]
     return [one for one in store.each(card) if not store.over(one) and (one["pr"].get("number") or commits(one))]
 
 
 def stranded(card) -> list[dict]:
     """Repos whose pull request merged before the last commits here were sent to it."""
-    return [one for one in store.each(card) if card["more"] and one["pr"].get("merged") and one["pr"].get("pushed")
+    return [one for one in store.each(card) if one["pr"].get("merged") and one["pr"].get("pushed")
             and git(one["worktree"], "rev-list", "--max-count=1", f"{one['pr']['pushed']}..HEAD")]
 
 

@@ -32,6 +32,8 @@ def approve_result(card) -> str:
     if card["options"]["kind"] in store.NO_CODE or not card["repo"]:
         return "The card is done. Nothing is pushed or posted."
     named, repos = tracker(card["space"]), [one for one in store.each(card) if not store.over(one)]
+    if not repos and any(one["pr"].get("merged") for one in store.each(card)):
+        return f"Its pull request{'s have' if card['more'] else ' has'} merged, so the card is done. Nothing is pushed, and nothing there is changed."
     if card["more"] and card["state"] == "result_ready":
         repos = [one for one in repos if one["pr"].get("number") or one["pr"].get("pushed")]  # the repos it changed have one by now, or their branch is pushed
     drafts = [one for one in repos if keeps_draft(config.repo(one["space"], one["repo"]))]
