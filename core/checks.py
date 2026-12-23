@@ -45,6 +45,11 @@ def going(card) -> list[dict]:
     return [one for one in store.each(card) if not store.over(one) and (one["pr"].get("number") or commits(one))]
 
 
+def merged_there(card) -> bool:
+    """Its pull requests merged on the code host and nothing is left to send: approving finishes it as merged."""
+    return not going(card) and any(one["pr"].get("merged") for one in store.each(card))
+
+
 def stranded(card) -> list[dict]:
     """Repos whose pull request merged before the last commits here were sent to it."""
     return [one for one in store.each(card) if one["pr"].get("merged") and one["pr"].get("pushed")

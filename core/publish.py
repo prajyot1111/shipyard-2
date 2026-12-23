@@ -93,6 +93,9 @@ def _submit_result(card_id, no_code=None, elsewhere=None):
         checks.readable(card_id, "result")
         return store.move(card_id, "result_ready", "session", no_code or f"The change is at {elsewhere}",
                           finish="no_code" if no_code else "elsewhere", link=elsewhere, **(remarks.check(card) if remarks.offers(card) else {}))
+    if checks.merged_there(card):  # it merged while it was back here, and nothing came after: there is nothing to check or send
+        checks.readable(card_id, "result")
+        return store.move(card_id, "result_ready", "session", "result handed over", head=checks.ref(card))
     checks.result_ok(card)
     checks.readable(card_id, "result")
     for one in checks.going(card):
@@ -253,7 +256,7 @@ def approve_result(card_id, said=""):
         store.note(card_id, "person", "approved", said, what="result", ref=ref, by=approved_from.get())
     if finish:
         return store.move(card_id, "done", "person", handed.get("link") or "done, no code")
-    if not checks.going(card) and any(one["pr"].get("merged") for one in store.each(card)):
+    if checks.merged_there(card):
         return store.move(card_id, "done", "person", "merged")  # it merged on the code host first: nothing is left to push or to edit there
     _publish(card_id, ref)
     card = store.move(card_id, "shipping", "person", "result approved")

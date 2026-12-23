@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from core import checks, cleanup, config, doorway, liaison, publish, session, store
+from core import checks, cleanup, config, doorway, liaison, publish, session, standing, store
 
 from tests import test_card
 
@@ -267,6 +267,8 @@ class SessionTest(unittest.TestCase):
             self.assertEqual(liaison.due(record, datetime.fromisoformat(when), quiet), want, when)
         with open(config.CONFIG, "a") as out:
             out.write('[liaison]\nspace = "work"\n')
+        mock.patch.object(standing, "online", lambda: True).start()
+        self.addCleanup(mock.patch.stopall)
         self.assertEqual(liaison.keep(), [], "never started by itself")
         liaison.start()
         self.next = NEW
