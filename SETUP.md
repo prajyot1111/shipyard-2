@@ -80,6 +80,11 @@ npx playwright install chromium     # on Linux it may also need: npx playwright 
 3. What should sessions call you?
 4. Do you want any of these now? A backup, the Dashboard on your phone (Tailscale), Shortcut stories. Each can wait.
 5. Do you want separate channels for work, personal things and Shipyard itself?
+6. "Two Claude sessions can stay on your computer for you: the liaison runs Shipyard when you ask, and the builder changes
+   Shipyard itself. Shipyard keeps the liaison up all the time, connected to the Claude app even after the computer sleeps or
+   Claude Code ends it. Should it keep a builder ready the same way, or should one start only when you want Shipyard changed?"
+   Recommend keeping one ready: a request for it is never lost, even one sent while it is down, and it costs a short turn each
+   time it comes back, about twice a day. Starting one only when needed costs nothing while idle, but someone has to start it.
 
 **Their repos.** Settle these for every repo, and read the list back before you write it. Fill in what you can find, and
 **ASK** only for the rest:
@@ -146,7 +151,10 @@ together = ["myweb"]          # another repo here that often changes with it; le
 [liaison]
 space = "work"
 
-[doorways.shipyard]           # where the builder starts, from the Claude app
+[builder]                     # keep a builder ready: leave it out if they chose to start one only when needed (step 3)
+space = "work"
+
+[doorways.shipyard]           # where they can start a session in this folder, from the Claude app
 path = "~/shipyard-2"
 ```
 
@@ -181,22 +189,27 @@ Done when the list is empty.
 
 ## 7. Start it, with the liaison and the builder
 
+Their answer to question 6 in step 3 decides the builder: with a yes, `[builder]` is in `config.toml` (step 4); without one, it is not.
+
 You do all of this. On Linux, the permissions step already let services run without a login.
 
 ```
 ./shipyard service install      # the Dashboard and the loop, at login and after any stop
-./shipyard doorway install      # the builder's door: sessions can start in this folder from the Claude app
+./shipyard doorway install      # sessions can start in this folder from the Claude app
 ./shipyard liaison start        # the session that runs Shipyard for them
+./shipyard builder start        # only with [builder]: the builder, kept ready
 ```
 
 - `./shipyard service status` shows both `running`; if not, read `data/logs/`. Run `install` again after editing `config.toml`.
-- `./shipyard doorway status` shows `running`, and `./shipyard liaison status` ready or working.
+- `./shipyard doorway status` shows `running`, and `./shipyard liaison status` says ready or working, and connected. With
+  `[builder]`, `./shipyard builder status` says the same on its `kept:` line.
 - The **liaison** is one lasting session called "Shipyard liaison". From here on the main chat takes cards to it;
   "Shipyard setup" still does steps 8 to 10. Send it a first message, "What is waiting?", and see it answer.
-- The **builder** is a session started in this folder when they want Shipyard itself changed. Its first message: "You are
-  the Shipyard builder", then what they want. `CLAUDE.md` sends it to its skill. Start one when it is needed, not now. There is
-  only ever one at work: it holds the claim that `./shipyard builder status` shows, and a second one is refused. Send a new
-  request to that one.
+- The **builder** changes Shipyard itself. With `[builder]` it is one lasting session called "Shipyard builder", which Shipyard
+  keeps like the liaison. Requests for it go through the liaison (`./shipyard builder ask`), and wait until it is free, so none is
+  lost while it is down. Without `[builder]`, start one in this folder through the doorway when it is needed: its first message is
+  "You are the Shipyard builder", then what they want, and `CLAUDE.md` sends it to its skill. There is only ever one at work: it
+  holds the claim that `./shipyard builder status` shows, and a second one is refused.
 
 **ASK** them to open the Dashboard, `http://127.0.0.1:8900` on that computer. To show them round without a real card, use
 "The made-up board" below.
@@ -223,8 +236,10 @@ Keep this in your own memory, with the path filled in:
 > Shipyard runs on my person's computer in <path>. `docs/WORKING.md` there says who does what, where each request goes, and
 > the limits: read it before acting on anything about Shipyard. To run something or see what waits, message the session
 > called "Shipyard liaison", with their own words quoted. A new one takes over every day: look it up by name each time, and
-> take the newest that is running. If none is, wait five minutes: it comes back by itself. To change Shipyard, send it to the builder
-> that `./shipyard builder status` names, or, when none is at work, start a session in the Shipyard folder as its builder. Never two. Only they approve
+> take the newest that is connected. If none is, wait five minutes: it comes back by itself. To change Shipyard, ask the liaison to
+> pass the request on with `./shipyard builder ask`, their words quoted: it waits until the builder is free. With a builder kept ready
+> I may also talk to the session called "Shipyard builder" while it is connected, looking it up by name each time; without one, the
+> liaison says whether to start a session in the Shipyard folder as its builder. Never two. Only they approve
 > and ship, on the Dashboard. When something in Shipyard itself is wrong, offer to have the builder fix it, and then to send the
 > fix to everyone as a pull request (`CONTRIBUTING.md` there): it is public, so each one needs their yes. How they want things done is in `RULES.md`: when they tell me a lasting wish, I have it put
 > where "Fine-tuning" says. Shipyard's code is shared: a wish becomes a setting, or a pull request for everyone, never a private
@@ -246,12 +261,13 @@ says, so the next person does not meet it.
 - `./shipyard doctor` says `ok` on every line, `./shipyard permissions --list` is empty, and both services run.
 - The person agreed to every line of `./shipyard flow`, opened the Dashboard, and saw their own repos in New card.
 - The main chat got an answer from the liaison.
-- The builder's door opens: the main chat started a session in this folder through it, it said it is the builder, and it was
-  closed. If the main chat cannot start one, **ASK** them to pick this computer and folder in the Claude app.
+- With `[builder]`: "Shipyard builder" answers in the Claude app, and `./shipyard builder status` says connected. Without it: the
+  doorway opens, the main chat started a session in this folder through it, it said it is the builder, and it was closed. If the
+  main chat cannot start one, **ASK** them to pick this computer and folder in the Claude app.
 - One small real card went from filed to an open pull request, with them approving the result. **ASK** which one.
 
 Tell them what you checked, what you skipped, and how to undo it (last section). Last of all, tell them the terminal window
-from step 1 can be closed: the liaison and the door run by themselves. On Windows, one WSL window has to stay open, or
+from step 1 can be closed: the liaison, the builder and the door run by themselves. On Windows, one WSL window has to stay open, or
 Windows may stop everything in it.
 
 # Reference
@@ -378,8 +394,9 @@ One long-running session in the Shipyard folder, named "Shipyard liaison". The p
 (often from a phone); it runs Shipyard commands and keeps `HANDOFF.md`. It closes a card only
 when asked, cannot approve or ship, and changes no code. Small runs it does itself go in the Ops log
 (Cards, then Ops log), never on the board. The loop replaces it daily (after 04:00, once unused for 30 minutes) and
-the new one starts from `HANDOFF.md`; one that ended is replaced too. Each one that has handed over is archived: it leaves the
-Claude app's list, and `claude --resume` still finds its conversation.
+the new one starts from `HANDOFF.md`; one that ended, or never reached the Claude app, is replaced too. A new one takes over
+only once it has reached the app, and nothing starts or is archived while the computer has no network. Each one that has handed
+over is archived: it leaves the Claude app's list, and `claude --resume` still finds its conversation.
 
 ```
 [liaison]
@@ -389,12 +406,36 @@ model = "opus"           # optional; defaults to the space's model
 
 ```
 ./shipyard liaison start     # "on, as Shipyard liaison", or "already on"
-./shipyard liaison status    # state, since when, session id; "off" or "not running"
+./shipyard liaison status    # state, connected and its link, since when, session id; "off" or "not running"
 ./shipyard liaison replace   # a fresh one now
 ./shipyard liaison off       # stop it and keep the loop from restarting it
 ```
 
 Proof: the Claude app lists "Shipyard liaison". If not, check `claude agents --json` and the login.
+
+## Builder
+
+One builder changes Shipyard at a time: it claims first (`./shipyard builder claim`), and a second one is refused. With `[builder]`,
+Shipyard keeps one ready, named "Shipyard builder", kept the same way as the liaison. Claude Code ends a session that sat idle for
+some hours; the builder then comes back in its own conversation, so its link in the app and what it was doing stay. It is swapped for
+a fresh one at most once a day (after 04:00, once unused for 30 minutes), never while it holds the claim.
+
+```
+[builder]
+space = "work"
+model = "opus"           # optional; defaults to the space's model
+```
+
+```
+./shipyard builder ask "<request>"   # the liaison passes one on, the person's words quoted; it waits until the builder is free
+./shipyard builder requests          # what waits; a builder started by hand reads them here, then: requests --took
+./shipyard builder status            # who holds the claim; with [builder], the kept one, connected or not
+./shipyard builder start             # begin keeping one
+./shipyard builder replace           # a fresh one now
+./shipyard builder off               # stop it and keep the loop from restarting it
+```
+
+A request waits while another session holds the claim, and reaches the kept builder when that one lets go.
 
 ## Backup
 
@@ -455,6 +496,7 @@ When a card is done:
 | Remote access | `tailscale serve --https=8443 off`, delete `[remote]` |
 | Backup | delete `[backup]` (copies already in the store stay) |
 | Liaison | `./shipyard liaison off`, delete `[liaison]` |
+| Builder kept ready | `./shipyard builder off`, delete `[builder]` |
 | Doorways | `./shipyard doorway remove`, delete `[doorways.*]` |
 | The last update | `./shipyard update --undo` |
 | Services | `./shipyard service remove` |

@@ -372,6 +372,25 @@ class ReposTest(unittest.TestCase):
         self.assertEqual(work.git(self.repo, "ls-remote", "--heads", "origin", app["branch"]), "")
         self.assertEqual(self.prs()["web"]["replies"], [[7, "because"]])
 
+    def test_sent_back_and_every_pull_request_merged_before_anything_new_it_finishes_as_merged(self):
+        card_id = self.handed_over()
+        publish.send_back(card_id, "word it better", "person")
+        for one in store.each(store.get(card_id)):
+            sh(one["worktree"], "git", "push", "-q", "origin", f"{one['branch']}:{one['base']}")  # merged there: each base has it now
+        self.set_pr("app", state="merged")
+        self.set_pr("web", state="merged")
+        publish.submit_result(card_id)
+        self.assertEqual(store.get(card_id)["state"], "result_ready")
+        card = publish.approve_result(card_id)
+        self.assertEqual((card["state"], work.merged(card)), ("done", True))
+
+    def test_sent_back_and_merged_in_the_one_repo_it_changed_it_finishes_as_merged(self):
+        card_id = self.handed_over("app")
+        publish.send_back(card_id, "word it better", "person")
+        self.set_pr("app", state="merged")
+        publish.submit_result(card_id)
+        self.assertEqual(publish.approve_result(card_id)["state"], "done")
+
     def test_changing_the_repos_after_a_failed_start_never_mixes_them_up(self):
         card_id = store.create("work", "Fix", "fix", "app", others=[("web", "nope")])["id"]
         with self.assertRaisesRegex(Refused, "^web: "):

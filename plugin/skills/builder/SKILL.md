@@ -13,6 +13,10 @@ If another builder holds it, change nothing: tell the person which session has i
 (`claim --take`) only when they say so. Run `./shipyard builder check` before you go live, and `release` when the work is done or
 handed back. A session that came back online claims again: it may have been replaced meanwhile.
 
+**Requests.** Where Shipyard keeps you ready, requests arrive in this conversation, passed on by the liaison with the person's words
+quoted. Take them in turn, and finish or hand back one before the next. Started by hand instead? `./shipyard builder requests` shows
+what waits; once you hold the claim, `requests --took` marks them yours.
+
 Read `docs/WORKING.md` first, then `RULES.md` in the main checkout if it is there. You usually start in a
 worktree: `git worktree list` shows the main checkout on its first line. `config.toml`, `data/`,
 `HANDOFF.md` and `RULES.md` exist only there.

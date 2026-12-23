@@ -211,6 +211,29 @@ def transcript(card) -> Path | None:
     return next((_home(card["space"]) / "projects").glob(f"*/{card['session']}.jsonl"), None)
 
 
+def linked(card, row) -> bool:
+    """Whether the running process reached the Claude app. Each time a process starts with Remote Control, its transcript gets a
+    `bridge_status` line with the link; when Remote Control gives up (no network at the start, a lost login) it says
+    "Remote Control disconnected" instead, and a background session never tries again by itself. So the last of those since
+    `row` (from `live`) started decides."""
+    path = transcript(card)
+    if not path:
+        return False
+    since = datetime.fromtimestamp((row.get("startedAt") or 0) / 1000, timezone.utc).isoformat(timespec="milliseconds")[:23]
+    last = False
+    with open(path, "rb") as f:
+        for line in f:
+            if b"bridge_status" not in line and b"Remote Control disconnected" not in line:
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if (item.get("timestamp") or "")[:23] >= since:
+                last = item.get("subtype") == "bridge_status" and bool(item.get("url"))
+    return last
+
+
 def _equipped(card, short) -> bool:
     """Whether Claude Code has this card's options on record for a background session. It starts
     the session with exactly these each time."""

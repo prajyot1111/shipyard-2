@@ -17,7 +17,7 @@ from . import config
 from .config import Refused
 
 BEFORE = "refs/shipyard/before-update"  # where the last update started from
-LIAISON = ("plugin/skills/liaison/", "docs/WORKING.md", "core/liaison.py")
+LIAISON = ("plugin/skills/liaison/", "docs/WORKING.md", "core/liaison.py", "core/standing.py")
 
 
 def _git(*args, where=None, ok=True) -> str:

@@ -251,6 +251,27 @@ class CardTest(unittest.TestCase):
         watch.once()
         self.assertEqual(store.get(card_id)["state"], "done")
 
+    def test_sent_back_and_merged_before_anything_new_it_finishes_as_merged(self):
+        card_id = self.handed_over()
+        publish.send_back(card_id, "word it better", "person")
+        card = store.get(card_id)
+        sh(card["worktree"], "git", "push", "-q", "origin", f"{card['branch']}:trunk")  # merged on the code host: the base has it now
+        self.set_pr(state="merged")
+        self.commit(card_id, "a fix after the merge\n")
+        with self.assertRaisesRegex(Refused, "Pull request #1 has merged, so the commits after"):
+            publish.submit_result(card_id)  # still refused, as before
+        card = store.get(card_id)
+        sh(card["worktree"], "git", "reset", "-q", "--keep", card["pr"]["pushed"])
+        publish.submit_result(card_id)  # no commits since the merge: nothing to ship, and not "no code" either
+        card = store.get(card_id)
+        self.assertEqual((card["state"], card["needs"]), ("result_ready", None))
+        self.assertIn("has merged, so the card is done", flow.approve_result(card))
+        card = publish.approve_result(card_id)
+        self.assertEqual((card["state"], work.merged(card)), ("done", True))
+        above = store.create("work", "Next", "next", "app", {"after": card_id, "stack": True})["id"]
+        work.start(above)  # a card stacked on it is not told that it closed without merging
+        self.assertEqual(store.get(above)["base"], "trunk")
+
     def test_replies_wait_for_ship_and_go_out_once(self):
         card_id = self.handed_over()
         publish.approve_result(card_id)
