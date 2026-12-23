@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest import mock
 
-from core import config, liaison, session
+from core import config, liaison, session, standing
 from tests import test_card
 
 
@@ -22,6 +22,9 @@ class TidyTest(unittest.TestCase):
                      {"id": "eeee4444", "sessionId": "eeee4444-x", "name": "s-12 fix it", "cwd": root, "state": "done"},
                      {"id": "ffff5555", "sessionId": "ffff5555-x", "name": liaison.NAME, "cwd": "/elsewhere", "state": "done"}]
         self.ran = []
+        patch = mock.patch.object(standing, "online", lambda: True)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def claude(self, card, *args, **more):
         self.ran.append(args)

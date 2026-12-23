@@ -53,3 +53,5 @@ before_remove = []         # commands run with a worktree's path before it goes,
 # repo = "work/example"
 # [liaison]                               # see "Liaison" in SETUP.md
 # space = "work"
+# [builder]                               # see "Builder" in SETUP.md: keeps a builder ready
+# space = "work"

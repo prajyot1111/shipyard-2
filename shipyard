@@ -226,10 +226,13 @@ def loop(a):
 
 
 def _liaison():
-    try:
-        return liaison.keep()
-    except (Refused, OSError, ValueError, subprocess.SubprocessError) as error:
-        return [f"liaison: {error}"]
+    out = []
+    for one in (liaison, builder):
+        try:
+            out += one.keep()
+        except (Refused, OSError, ValueError, subprocess.SubprocessError) as error:
+            out.append(f"{one.ONE.key}: {error}")
+    return out
 
 
 def copy(a):
@@ -447,11 +450,14 @@ def main():
         "--list", action="store_true", help="only say what is missing")
     add("doctor", doctor, "check this computer is ready", card=False)
     s = add("builder", lambda a: print({"claim": lambda: builder.claim(" ".join(a.what), a.take), "check": builder.check,
-                                         "release": builder.release, "status": builder.status}[a.do_what]()),
-            "one builder at a time: claim before changing Shipyard, check before going live", card=False)
-    s.add_argument("do_what", choices=["claim", "check", "release", "status"])
-    s.add_argument("what", nargs="*", help="for claim: what you are changing, in a line")
+                                         "release": builder.release, "status": builder.status, "ask": lambda: builder.ask(" ".join(a.what)),
+                                         "requests": lambda: builder.show_requests(a.took), "start": builder.start, "off": builder.off,
+                                         "replace": builder.replace}[a.do_what]()),
+            "one builder at a time: claim before changing Shipyard, check before going live; ask passes it a request", card=False)
+    s.add_argument("do_what", choices=["claim", "check", "release", "status", "ask", "requests", "start", "off", "replace"])
+    s.add_argument("what", nargs="*", help="for claim: what you are changing, in a line; for ask: the request, the person's words quoted")
     s.add_argument("--take", action="store_true", help="take it from another builder: only when the person says so")
+    s.add_argument("--took", action="store_true", help="for requests: the builder at work has taken every one listed")
     s = add("update", bring_up_to_date, "bring in the newest public version. Settings and cards stay as they are", card=False)
     s.add_argument("--check", action="store_true", help="only say what is new, and what was changed here")
     s.add_argument("--undo", action="store_true", help="go back to the version before the last update")
