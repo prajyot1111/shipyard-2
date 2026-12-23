@@ -2,6 +2,7 @@
 
 One line for each change to Shipyard, newest first. Git has the detail.
 
+- 2026-12-23: `tools/shot.mjs` can run a check in the page and print its answer (`--eval`), with no picture if you pass `-`, and takes `--width` and `--settle`, so it is the only browser tool a setup needs.
 - 2026-12-21: The liaison does any long job that only reads, such as a review or finding out why something happened, in a background subagent, one for each job, so it can always answer you.
 - 2026-12-21: Repos on GitHub work: `host = "github"`, with a token that `./shipyard permissions` asks for. Where a repo has no draft pull requests, `drafts = false` opens the pull request only when you approve the result.
 - 2026-12-21: With several types of card on the board, a personal or research card wears its type as a badge.
