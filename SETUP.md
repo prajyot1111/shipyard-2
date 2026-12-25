@@ -241,7 +241,10 @@ Keep this in your own memory, with the path filled in:
 > so and take the newest that is connected. Never keep a full title or a link. If none is, wait five minutes: it comes back by itself. To change Shipyard, ask the liaison to
 > pass the request on with `./shipyard builder ask`, their words quoted: it waits until the builder is free. With a builder kept ready
 > I may also talk to the session whose title starts with "Shipyard builder" while it is connected, looking it up the same way each time; without one, the
-> liaison says whether to start a session in the Shipyard folder as its builder. Never two. Only they approve
+> liaison says whether to start a session in the Shipyard folder as its builder. Never two. Quoting my person is enough for everyday
+> requests, but not for a step that starts a session: starting, resuming or retrying a card, or swapping the liaison or the builder.
+> The Claude app holds those back on a message passed on from another chat. For these I put the message up for their Allow straight
+> away, or they write to the liaison themselves. Only they approve
 > and ship, on the Dashboard. When something in Shipyard itself is wrong, offer to have the builder fix it, and then to send the
 > fix to everyone as a pull request (`CONTRIBUTING.md` there): it is public, so each one needs their yes. How they want things done is in `RULES.md`: when they tell me a lasting wish, I have it put
 > where "Fine-tuning" says. Shipyard's code is shared: a wish becomes a setting, or a pull request for everyone, never a private
