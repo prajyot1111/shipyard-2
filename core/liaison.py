@@ -2,8 +2,8 @@
 Shipyard commands when asked and keeps HANDOFF.md current. It can close a
 card when asked, and cannot approve, ship or start a move.
 
-The loop replaces it once a day, while nobody is using it, so its context never fills up. The new
-one starts from HANDOFF.md. One that has ended, or never reached the Claude app, is replaced too. A liaison that has
+The loop replaces it once a day, while nobody is using it and no job of it runs, so its context never fills up. The new
+one starts from HANDOFF.md. One that Claude Code ended goes on in its own conversation. A liaison that has
 handed over is archived: off Claude Code's list and the app, with its conversation kept. `core/standing.py` has how.
 """
 
@@ -13,6 +13,10 @@ NAME = "Shipyard liaison"
 BEGIN = ("Use the shipyard:liaison skill. You are the Shipyard liaison from now on, taking over from the "
          "last one. Read docs/WORKING.md, RULES.md if it is there, and HANDOFF.md. Check the handoff against the cards, correct it, then say in two or three lines "
          "what is waiting.")
+AGAIN = ("Claude Code stopped this session, or it lost the Claude app, and Shipyard started it again in its own conversation, so you are "
+         "still the Shipyard liaison. Anything you had running in the background ended with it: see what it finished, and start it again if "
+         "it is still wanted and safe to run twice. If you were in the middle of something, carry on. If not, say in one line that you are "
+         "back, and end your turn.")
 
 
 def _settings() -> dict:
@@ -31,6 +35,9 @@ def _settings() -> dict:
 class _Liaison(standing.Standing):
     def begin(self):
         return BEGIN
+
+    def again(self, record):
+        return AGAIN
 
     def settings(self):
         return _settings()

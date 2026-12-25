@@ -33,6 +33,10 @@ One card for each result the person would judge by itself. Few big cards beat ma
 where two parts can ship alone. File with their words as the ask, and their choices as options. Filing is
 not starting: start a card when they ask.
 
+**Finding the liaison and the builder.** Each has a title of its own: "Shipyard liaison" or "Shipyard builder", then when it started, such as
+"Shipyard liaison 26 Dec 04:10". A new one takes over about once a day, so look it up each time: the newest connected session whose title
+starts with those words. `./shipyard liaison status` and `./shipyard builder status` give the title and link of the one at work.
+
 ## Channels
 
 When the person's main chat has channels, separate ones keep kinds of work from mixing. Suggest these, and let
@@ -78,7 +82,7 @@ The person changes how Shipyard works for them by telling their main chat. Put e
 
 | They say | Change |
 |---|---|
-| How any Claude should work or write ("plans in one page", "never start cards after 18:00") | a line in `RULES.md`. The liaison writes it. Every card started later gets it in its brief |
+| How any Claude should work or write ("plans in one page", "never start cards after 18:00") | a line in `RULES.md`. The liaison writes it. Every card started later gets it in its brief, and sessions already at work are told at their next message or step |
 | A default for every card ("always show me the plan first") | `[spaces.<name>.defaults]` in `config.toml`, here `autonomy = "attended"` |
 | What a button does, or which ones a card shows ("keep my pull requests as drafts", "we have a new test branch") | the repo's settings in `config.toml`, then `./shipyard flow` read back to them |
 | Limits and times (sessions at once, days in Done) | the keys at the top of `config.toml` |

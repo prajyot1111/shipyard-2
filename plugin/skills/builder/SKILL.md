@@ -19,7 +19,7 @@ what waits; once you hold the claim, `requests --took` marks them yours.
 
 Read `docs/WORKING.md` first, then `RULES.md` in the main checkout if it is there. You usually start in a
 worktree: `git worktree list` shows the main checkout on its first line. `config.toml`, `data/`,
-`HANDOFF.md` and `RULES.md` exist only there.
+`HANDOFF.md` and `RULES.md` exist only there. When `RULES.md` changes while you run, you are told the new text.
 
 ## 1. Agree
 
@@ -52,7 +52,8 @@ Going live is part of what they approved, or ask.
 2. In the main checkout: `git merge --ff-only <your branch>`. If `config.toml` changes, copy it to
    `data/backups/` first.
 3. Restart what the change touches: nothing for `dashboard/static/`, `./shipyard service install` for other
-   code, `./shipyard liaison replace` for the liaison's skill, allowed commands or `docs/WORKING.md`. A
+   code, `./shipyard liaison replace` for the liaison's skill, allowed commands or `docs/WORKING.md` (it waits
+   while the liaison has a job running; `--now` ends that job, so only with the person's yes). A
    card in the middle of a turn keeps running.
 4. Check it there: `service status`, `list`, the end of `data/logs/loop.log`.
 

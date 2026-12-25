@@ -17,7 +17,7 @@ class TidyTest(unittest.TestCase):
         root = str(config.ROOT)
         self.rows = [{"id": "aaaa0000", "sessionId": "aaaa0000-new", "name": liaison.NAME, "cwd": root, "state": "working"},
                      {"id": "bbbb1111", "sessionId": "bbbb1111-old", "name": liaison.NAME, "cwd": root, "state": "stopped"},
-                     {"id": "cccc2222", "sessionId": "cccc2222-old", "name": liaison.NAME, "cwd": root, "state": "done"},
+                     {"id": "cccc2222", "sessionId": "cccc2222-old", "name": "Shipyard liaison 26 Dec 04:10", "cwd": root, "state": "done"},
                      {"id": "dddd3333", "sessionId": "dddd3333-x", "name": liaison.NAME, "cwd": root, "state": "working"},  # just started by a replace
                      {"id": "eeee4444", "sessionId": "eeee4444-x", "name": "s-12 fix it", "cwd": root, "state": "done"},
                      {"id": "ffff5555", "sessionId": "ffff5555-x", "name": liaison.NAME, "cwd": "/elsewhere", "state": "done"}]
