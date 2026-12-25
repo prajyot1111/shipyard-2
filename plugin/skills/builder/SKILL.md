@@ -53,7 +53,8 @@ Going live is part of what they approved, or ask.
    `data/backups/` first.
 3. Restart what the change touches: nothing for `dashboard/static/`, `./shipyard service install` for other
    code, `./shipyard liaison replace` for the liaison's skill, allowed commands or `docs/WORKING.md` (it waits
-   while the liaison has a job running; `--now` ends that job, so only with the person's yes). A
+   while the liaison has a job running; `--now` ends that job, so only with the person's yes). A swap starts a session: asked for
+   only in a message passed on from another chat, it waits for the person's own message or Allow (`docs/WORKING.md`). A
    card in the middle of a turn keeps running.
 4. Check it there: `service status`, `list`, the end of `data/logs/loop.log`.
 
