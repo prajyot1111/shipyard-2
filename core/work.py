@@ -8,7 +8,7 @@ import textwrap
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config, session, store
+from . import config, rules, session, store
 from .config import Refused
 
 
@@ -369,6 +369,8 @@ def write_brief(card_id) -> Path:
         wants = ["the findings"]
     lines += ["", "## Deliver", "", *[f"- {w}" for w in wants], "",
               "## Commands", "", f"`{config.ROOT / 'shipyard'} <command> {card_id}`: see the card skill.", ""]
-    path = folder / "brief.md"
+    path, seen = folder / "brief.md", folder / rules.SEEN
     path.write_text("\n".join(lines))
+    if not seen.exists():  # its session is told of every later change
+        rules.learned(config.RULES, seen)
     return path

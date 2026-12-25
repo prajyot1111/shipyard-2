@@ -128,14 +128,14 @@ def _settle(was) -> list[str]:
 
     def do(says, *command):
         done = subprocess.run(command, cwd=config.ROOT, capture_output=True, text=True, timeout=600)
-        out.append(says if not done.returncode else f"FIX {' '.join(command)}: {(done.stderr or done.stdout).strip()[-300:]}")
+        out.append(says + (done.stdout.strip() if says.endswith(": ") else "") if not done.returncode else f"FIX {' '.join(command)}: {(done.stderr or done.stdout).strip()[-300:]}")
     if "package-lock.json" in changed:
         do("installed its packages", "npm", "install")
     from . import liaison, service
     if any(service.state(label) for label in service.PARTS.values()):
         do("restarted the Dashboard and the loop", sys.executable, tool, "service", "install")
     if any(f.startswith(LIAISON) for f in changed) and (config.DATA / "liaison.json").exists() and liaison.status() != "off":
-        do("started a fresh liaison, which reads the new rules", sys.executable, tool, "liaison", "replace")
+        do("a fresh liaison, which reads the new version: ", sys.executable, tool, "liaison", "replace")
     if config.CONFIG.exists():
         done = subprocess.run([sys.executable, tool, "flow"], cwd=config.ROOT, capture_output=True, text=True, timeout=600)
         out += [f"settings to look at: {line.strip()}" for line in (done.stdout + done.stderr).splitlines() if "FIX" in line or line.startswith("shipyard:")]

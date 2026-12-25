@@ -230,7 +230,7 @@ def review_state(card) -> dict:
 # What the Dashboard opens from a card's evidence/ and reviews/ folders.
 SHOWN = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 TEXT = {".txt", ".log", ".json", ".md", ".py", ".patch", ".sh", ".sql", ".csv"}
-OWN = {"plan.md", "result.md", "brief.md", "settings.json", "replies.json", "review-inbox.json", "runner.log", "comments.json", "news.txt"}
+OWN = {"plan.md", "result.md", "brief.md", "settings.json", "replies.json", "review-inbox.json", "runner.log", "comments.json", "news.txt", "rules-seen.md"}
 
 
 def readable(card_id, what):

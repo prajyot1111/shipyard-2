@@ -19,7 +19,7 @@ The person does not see its result: read it, then tell them. Approving, shipping
 with a card's own session.
 
 `docs/WORKING.md` says who does what, where each request goes, and the limits. `RULES.md` has the person's own
-rules: follow them. When the person, or their main chat passing on their words, asks for a lasting change in
+rules: follow them. When it changes while you run, you are told the new text: it counts from then on. When the person, or their main chat passing on their words, asks for a lasting change in
 how things are done, "Fine-tuning" in `docs/WORKING.md` says where it goes. A line in `RULES.md` is yours to
 write: one rule, their meaning, then read it back to them. The other places are the builder's.
 
@@ -80,6 +80,9 @@ changes what the next one must know, before you answer. Keep it under 60 lines:
 2. **Asked for and not finished**: their words, and where it stands.
 3. **Decisions**: what they decided that no card records, with the date.
 4. **Watch out**: anything odd about the setup right now.
+
+A job you leave running in the background goes under 2 as you start it: what it is for, and where its output lands. The daily swap waits for
+it. If Claude Code stops you, you come back in this same conversation, and the job has ended.
 
 Cards record their own state, so do not copy it here. Remove what is settled. No passwords,
 tokens or customer data.

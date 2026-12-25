@@ -44,11 +44,12 @@ class StandingTest(unittest.TestCase):
         liaison.start()
         self.say(OLD, subtype="informational", content="Remote Control disconnected: Session creation failed")
         self.assertIn("NOT connected", liaison.status())
-        self.links, self.next = True, NEW
+        self.links = True
         said = liaison.keep()
         self.assertIn("had not reached the Claude app", said[0])
         self.assertIn(("stop", OLD[:8]), self.calls)
-        self.assertIn(f"connected, {test_session.link(NEW)}", liaison.status())
+        self.assertEqual(len(self.starts()), 2)
+        self.assertIn(f"connected, {test_session.link(OLD)}", liaison.status())
 
     def test_one_still_coming_up_or_in_a_turn_is_left_alone(self):
         self.links = False
@@ -83,6 +84,104 @@ class StandingTest(unittest.TestCase):
         self.assertEqual(len(self.calls), calls, "not even asked")
         with self.assertRaisesRegex(Refused, "cannot reach the Claude app"):
             liaison.replace()
+
+    # --- a title of its own ---
+
+    def test_each_new_one_has_a_title_of_its_own(self):
+        liaison.start()
+        first = self.starts()[-1][self.starts()[-1].index("--name") + 1]
+        self.assertRegex(first, r"^Shipyard liaison \d{1,2} \S+ \d\d:\d\d$")
+        self.assertEqual(self.starts()[-1][self.starts()[-1].index("--remote-control") + 1], first, "what the app shows")
+        self.assertIn(first, liaison.status())
+        self.next = NEW
+        self.assertIn("on, as Shipyard liaison", liaison.replace())
+        titles = [c[c.index("--name") + 1] for c in self.starts()]
+        self.assertEqual(len({*titles}), 2, "within one minute too")
+
+    def test_a_kept_one_is_known_by_its_old_name_and_its_new_title(self):
+        for name in ("Shipyard liaison", "Shipyard liaison 26 Dec 04:10", "Shipyard liaison 6 Jan 04:10:59"):
+            self.assertTrue(liaison.ONE.named(name), name)
+        for name in (None, "Shipyard builder 26 Dec 04:10", "Shipyard liaison notes", "My Shipyard liaison"):
+            self.assertFalse(liaison.ONE.named(name), name)
+
+    def test_one_kept_since_before_titles_still_works(self):
+        liaison.start()
+        liaison.ONE.save({k: v for k, v in self.record(liaison).items() if k != "title"})
+        self.assertIn("as Shipyard liaison, connected", liaison.status())
+        self.assertEqual(liaison.keep(), [])
+
+    # --- its own conversation, and its running jobs ---
+
+    def test_a_liaison_claude_code_ended_comes_back_in_its_own_conversation(self):
+        liaison.start()
+        self.rows[OLD]["pid"] = None
+        self.assertIn("in its own conversation", liaison.keep()[0])
+        last = self.starts()[-1]
+        self.assertEqual(last[:3], ("--resume", OLD, "--bg"))
+        self.assertIn("still the Shipyard liaison", last[3])
+        self.assertEqual(self.record(liaison)["session"], OLD)
+        self.assertEqual(liaison.keep(), [])
+        self.assertNotIn("tries", self.record(liaison), "it reached the app")
+
+    def test_one_that_was_due_is_fresh_unless_a_job_was_cut_off(self):
+        liaison.start()
+        with mock.patch.object(standing, "due", lambda *a: True):
+            self.rows[OLD]["state"] = "working"
+            liaison.keep()  # sees it at work
+            self.rows[OLD]["pid"] = None
+            self.assertIn("in its own conversation", liaison.keep()[0])
+            self.next = NEW
+            self.assertIn("replaced for the day", liaison.keep()[0], "once it is at rest again")
+            self.rows[NEW]["pid"], self.next = None, THIRD
+            liaison.keep()
+        self.assertEqual(self.record(liaison)["session"], THIRD)
+
+    def test_a_conversation_that_never_reaches_the_app_gives_way_to_a_fresh_one(self):
+        liaison.start()
+        for _ in range(standing.TRIES):
+            self.rows[OLD]["pid"] = None
+            self.assertIn("own conversation", liaison.keep()[0])
+        self.rows[OLD]["pid"], self.next = None, NEW
+        liaison.keep()
+        self.assertEqual(self.record(liaison)["session"], NEW)
+
+    def test_no_swap_while_it_works_or_a_job_runs(self):
+        liaison.start()
+        self.rows[OLD]["state"], self.next = "working", NEW  # what Claude Code says while a background job runs, too
+        with mock.patch.object(standing, "due", lambda *a: True):
+            self.assertEqual(liaison.keep(), [])
+        self.assertIn("later:", liaison.replace())
+        self.assertIn("once its work is done", liaison.status())
+        self.assertEqual((liaison.keep(), len(self.starts())), ([], 1))
+        self.rows[OLD]["state"] = "done"
+        self.assertIn("now that its work is done", liaison.keep()[0])
+        self.assertEqual(self.record(liaison)["session"], NEW)
+        self.assertNotIn("renew", self.record(liaison))
+
+    def test_now_does_not_wait(self):
+        liaison.start()
+        self.rows[OLD]["state"], self.next = "working", NEW
+        self.assertIn("on, as", liaison.replace(now=True))
+        self.assertEqual(self.record(liaison)["session"], NEW)
+
+    def test_one_given_work_while_the_new_one_starts_finishes_it(self):
+        liaison.start()
+        self.links, self.next = False, NEW
+        liaison.replace(wait=4)
+        self.rows[OLD]["state"] = "working"
+        self.say(NEW, subtype="bridge_status", url=test_session.link(NEW))
+        self.assertIn("was given something to do", liaison.keep()[0])
+        self.assertTrue(self.rows[OLD]["pid"])
+        self.assertNotIn(NEW, self.rows, "one at a time")
+        self.assertTrue(self.record(liaison)["renew"])
+
+    def test_each_start_writes_the_hook_that_tells_of_changed_rules(self):
+        builder.start()
+        path = config.DATA / "builder-settings.json"
+        path.write_text("{}")
+        self.rows[OLD]["pid"] = None
+        builder.keep()  # goes on in its own conversation
+        self.assertIn("rules.py", json.dumps(json.loads(path.read_text())["hooks"]["UserPromptSubmit"]))
 
     # --- the builder ---
 

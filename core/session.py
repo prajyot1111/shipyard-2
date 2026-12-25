@@ -27,7 +27,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, store
+from . import config, rules, store
 from .config import Refused
 
 NUDGE = ("You ended your turn but the card has not moved. If the work is finished, hand it over with "
@@ -143,6 +143,8 @@ def settings(card) -> Path:
             out["permissions"][kind] += [r for r in more.get(kind, []) if r not in out["permissions"][kind]]
     if card["options"]["kind"] in store.NO_CODE:
         out["permissions"]["deny"] += ["Bash(*git commit*)", "Bash(*git add*)", *(f"Edit(/{c['worktree']}/**)" for c in store.each(card))]
+    for event, tell in rules.hooks(config.RULES, config.card_dir(card["id"]) / rules.SEEN).items():
+        out["hooks"].setdefault(event, []).extend(tell)
     out["env"] = {"SHIPYARD_CARD": card["id"], "SHIPYARD_DATA": str(config.DATA), "SHIPYARD_CONFIG": str(config.CONFIG),
                   "BASH_DEFAULT_TIMEOUT_MS": "1800000", "BASH_MAX_TIMEOUT_MS": "5400000"}
     path = _settings_file(card)

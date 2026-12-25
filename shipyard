@@ -441,9 +441,10 @@ def main():
     s.add_argument("do_what", choices=["install", "remove", "status"])
     s.add_argument("only", nargs="?", metavar="NAME")
     s.add_argument("--restart", action="store_true", help="apply new settings now; ends that doorway's sessions")
-    s = add("liaison", lambda a: print(getattr(liaison, a.do_what)()),
+    s = add("liaison", lambda a: print(liaison.replace(now=a.now) if a.do_what == "replace" else getattr(liaison, a.do_what)()),
             "the long-running session that runs Shipyard commands for you", card=False)
     s.add_argument("do_what", choices=["start", "status", "replace", "off"])
+    s.add_argument("--now", action="store_true", help="for replace: do not wait for its work, which ends any job it has running")
     s = add("backup", copy, "the encrypted hourly copy: make one, see how it is, or open the newest", card=False)
     s.add_argument("do_what", choices=["run", "status", "check", "restore"])
     s.add_argument("folder", nargs="?", help="for restore: an empty folder")
@@ -455,10 +456,11 @@ def main():
     s = add("builder", lambda a: print({"claim": lambda: builder.claim(" ".join(a.what), a.take), "check": builder.check,
                                          "release": builder.release, "status": builder.status, "ask": lambda: builder.ask(" ".join(a.what)),
                                          "requests": lambda: builder.show_requests(a.took), "start": builder.start, "off": builder.off,
-                                         "replace": builder.replace}[a.do_what]()),
+                                         "replace": lambda: builder.replace(now=a.now)}[a.do_what]()),
             "one builder at a time: claim before changing Shipyard, check before going live; ask passes it a request", card=False)
     s.add_argument("do_what", choices=["claim", "check", "release", "status", "ask", "requests", "start", "off", "replace"])
     s.add_argument("what", nargs="*", help="for claim: what you are changing, in a line; for ask: the request, the person's words quoted")
+    s.add_argument("--now", action="store_true", help="for replace: do not wait for its work, which ends any job it has running")
     s.add_argument("--take", action="store_true", help="take it from another builder: only when the person says so")
     s.add_argument("--took", action="store_true", help="for requests: the builder at work has taken every one listed")
     s = add("update", bring_up_to_date, "bring in the newest public version. Settings and cards stay as they are", card=False)

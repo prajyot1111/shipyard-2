@@ -4,8 +4,8 @@ Two builders on one request undo each other's work. So a builder claims before i
 goes live. While the session that holds the claim is still running, every other one is refused and told who has it. The liaison
 starts no builder.
 
-Where `[builder]` is set, Shipyard keeps one builder session up and connected, as it does the liaison (`core/standing.py`), named
-"Shipyard builder". Requests reach it through `builder ask`: they wait in data/builder-requests/ until it is free, so one sent while
+Where `[builder]` is set, Shipyard keeps one builder session up and connected, as it does the liaison (`core/standing.py`), titled
+"Shipyard builder" and when it started. Requests reach it through `builder ask`: they wait in data/builder-requests/ until it is free, so one sent while
 it is down is not lost. Claude Code ends a session that sat idle for hours; this one comes back in its own conversation, so its link
 in the app and what it was doing stay, and it is swapped for a fresh one at most once a day, only when quiet and holding no claim.
 """
